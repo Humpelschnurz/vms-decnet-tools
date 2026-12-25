@@ -1,0 +1,56 @@
+DNCOPY 0.3 - Dateien per DECnet kopieren
+========================================
+
+Kopiert zwischen diesem PC und der VAX, in beide Richtungen, wie COPY auf
+VMS. Auf der VAX ist nichts zu installieren: dort arbeitet FAL (Objekt 17),
+das zu DECnet gehört. Unter Windows wird Npcap gebraucht, wie bei SIDTERM.
+
+Einrichten (einmal):
+
+    dncopy -e
+
+fragt nach Karte, Adressen und Benutzer und legt dncopy.cfg neben das
+Programm. DNCOPY braucht eine eigene DECnet-Adresse. Nimmt es die von
+SIDTERM, geht immer nur eines von beiden.
+
+Beispiele:
+
+    dncopy -d VAX::[SMITH.BASIC]            Verzeichnis zeigen
+    dncopy VAX::[SMITH.BASIC]MANDEL.BAS .   holen
+    dncopy VAX::[SMITH.BASIC]*.BAS d:\bas   mehrere holen
+    dncopy INSTALL_9.COM VAX::               ins eigene Verzeichnis senden
+    dncopy *.BAS VAX::[SMITH.BASIC]         mehrere senden
+
+Nach dem Passwort fragt DNCOPY. Mit -w DATEI (oder der Zeile
+"passwortdatei DATEI" in dncopy.cfg) liest es das Passwort aus einer Datei.
+Alle Optionen zeigt dncopy -h. Unter Linux gehören Namen mit [, * und $ in
+Anführungszeichen, und das Programm braucht root oder
+"setcap cap_net_raw,cap_net_admin+ep dncopy".
+
+Was mit den Dateien geschieht
+
+  Holen   Text (Sätze mit Zeilenvorschub) bekommt die Zeilenenden des PCs.
+          Alles andere, etwa .EXE, kommt Byte für Byte. Ohne Versionsnummer
+          kommt die neueste Version. Vorhandene Dateien auf dem PC ersetzt
+          DNCOPY nur mit -f.
+  Senden  Text wird eine Datei mit variablen Sätzen, wie EDT sie schreibt.
+          Binäres bekommt feste Sätze von 512 Byte; der letzte wird mit
+          Nullen aufgefüllt, die Datei ist dort also bis zu 511 Byte länger.
+          Gibt es den Namen schon, entsteht eine neue Version.
+          DNCOPY erkennt Text selbst, -t und -b legen es fest.
+  Namen   Aus my.tar.gz wird MY_TAR.GZ: VMS 5.5 erlaubt nur einen Punkt.
+
+Grenzen
+
+  - .OBJ und andere binäre Dateien mit variablen Sätzen verlieren beim Holen
+    die Satzgrenzen. Sie taugen danach nicht mehr für den Linker.
+  - BACKUP-Sicherungen (feste Sätze über 512 Byte) lassen sich holen, aber
+    zurückgesendet erkennt BACKUP sie nicht.
+  - Umlaute bleiben, wie sie sind. VMS kennt ISO 8859-1, kein UTF-8.
+  - Benutzer und Passwort gehen unverschlüsselt über das Netz, wie bei jedem
+    DECnet-Zugriff.
+
+DECnet-Kern und DAP: Torsten Bülck, github.com/torstenbuelck/amiga-decnet,
+Copyright (C) 2026 Torsten Bülck; der Kern ist unverändert (Stand
+a5dfb0ef13e2), DAP für DNCOPY geändert (siehe decnet/dap.h). Lizenz: GPL-2.0-or-later, siehe
+LICENSE.

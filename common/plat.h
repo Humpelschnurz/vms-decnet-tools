@@ -1,0 +1,49 @@
+/*
+ * plat.h - was SIDTERM und DNCOPY vom Betriebssystem brauchen: Ethernet, Tastatur,
+ * Bildschirm, Uhr. plat_linux.c und plat_win.c erfuellen es.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#ifndef PLAT_H
+#define PLAT_H
+
+#define ETH_MAXFRAME 1600
+#define PLAT_MAXIF   32
+
+struct plat_if {
+	char name[256];         /* fuer eth_open */
+	char text[256];         /* fuer Menschen */
+};
+
+/* Ethernet. Fehlermeldungen gehen mit say an den Benutzer. */
+int  eth_list(struct plat_if *list, int max);          /* Anzahl, <0 Fehler */
+int  eth_open(const char *name);                       /* 0 = gut */
+int  eth_send(const unsigned char *frame, unsigned len);   /* 0 = gut */
+/* naechster Rahmen: Laenge, 0 = keiner da, <0 = Karte weg */
+int  eth_recv(unsigned char *frame, unsigned max);
+void eth_close(void);
+
+void say(const char *fmt, ...);          /* Meldung an den Benutzer */
+
+/* Terminal */
+void con_init(void);                    /* Zeichensatz, vor jeder Ausgabe */
+int  con_raw(void);                     /* 0 = gut; kein Terminal: -1 */
+void con_restore(void);
+void con_size(int *width, int *height);
+/* Modi der Tasten (keys.h), sobald die VAX sie umschaltet */
+void con_modes(int modes);
+/* getippte Zeichen als ISO 8859-1; 0 = keine, <0 = Eingabe zu Ende */
+int  con_read(char *buf, int max);
+/* fertige Bytes (UTF-8, wenn con_utf8) */
+void con_write(const char *buf, long n);
+int  con_utf8(void);
+void con_pause(void);                   /* Fenster nach Fehler offen halten */
+
+/* 0, wenn name auf diesem Rechner noch keinem anderen SIDTERM gehoert */
+int  plat_lock(const char *name);
+/* wartet auf Rahmen oder Taste, hoechstens ms */
+void plat_wait(int ms);
+unsigned long plat_ms(void);
+int  plat_stopped(void);
+
+#endif

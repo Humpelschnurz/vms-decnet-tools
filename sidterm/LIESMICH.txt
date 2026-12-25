@@ -1,0 +1,143 @@
+SIDTERM 0.10 - DECnet-Terminal für Windows und Linux
+===================================================
+
+SIDTERM macht den PC zu einem DECnet-Phase-IV-Endknoten und meldet sich wie
+SET HOST (CTERM) an der VAX an. Auf der VAX ist nichts zu installieren.
+Programme auf der VAX können über die Lautsprecher des PCs SID-Töne spielen.
+
+English: see README.TXT
+
+ADRESSEN
+  Jeder PC braucht eine eigene, freie DECnet-Adresse (BEREICH.KNOTEN) im
+  Bereich der VAX. Bitte vorher den fragen, der die Adressen im Netz vergibt:
+  Eine doppelte Adresse trennt Verbindungen und stört den anderen Rechner.
+  Unten stehen dafür die Platzhalter PC-ADRESSE und VAX-ADRESSE.
+
+NEU IN 0.10
+  Englische Anleitung README.TXT. Das Programm ist sonst wie 0.9.
+
+NEU IN 0.9
+  Programme, die einzelne Tasten lesen (GET in CBM BASIC), übersahen
+  bisher jede Taste. Das ist behoben.
+
+NEU IN 0.8
+  SID-Ton über die Lautsprecher: BANK 15 und POKE 55808 bis 55832 in
+  CBM BASIC für VMS ab V1.1. Einzustellen ist nichts.
+    -q         ohne Ton
+    -w X.WAV   nimmt den Ton zusätzlich auf
+  Strg-Y schaltet den Ton sofort ab. Unter Linux spielt aplay (Paket
+  alsa-utils), pw-cat oder pacat den Ton ab.
+  Text, der zwischen zwei Tönen kommt, erscheint zu seinem Ton.
+  Wer eigene Programme klingen lassen will: Das Format der Steuerfolgen
+  steht am Anfang von sound.c in quellen.zip.
+
+NEU IN 0.7
+  Laufende Ausgabe scrollt gleichmäßig. VMS sammelt sie sonst, bis ein
+  DECnet-Paket voll ist, und schickt viele Zeilen auf einmal.
+  Strg-Z zeigt " Exit " an.
+
+NEU IN 0.6
+  Neue Zeile auch bei Eingaben ohne Aufforderung, etwa in CREATE.
+  Warnung, wenn auf dem PC schon ein SIDTERM mit derselben Adresse läuft.
+
+NEU IN 0.5
+  GOLD (NumLock), PF2 bis PF4 und der Ziffernblock wie am VT200.
+  Lange Texte lassen sich einfügen, ohne dass Zeichen verloren gehen.
+  Tabulatoren in Eingabezeilen kommen jetzt an.
+
+NEU IN 0.4
+  Pfeil hoch und runter (auch Strg-B) holen Befehle in derselben Zeile zurück.
+  Strg-A schaltet zwischen Überschreiben und Einfügen um.
+
+NEU IN 0.3
+  Die Frage der VAX nach dem Terminaltyp beantwortet SIDTERM selbst (VT200).
+
+NEU IN 0.2
+  Keine Leerzeile mehr vor "Password:" und anderen Eingabeaufforderungen.
+  Skripte mit -x.
+
+WINDOWS 10/11
+  1. Npcap von https://npcap.com/ installieren (als Administrator, die
+     Voreinstellungen passen). Wer Wireshark hat, hat es meist schon.
+     Mit "Restrict Npcap driver's access to Administrators only" muss auch
+     SIDTERM als Administrator laufen.
+     Ist die intelligente App-Steuerung an, sperrt sie SIDTERM, weil es
+     nicht signiert ist. Ausnahmen für einzelne Programme gibt es nicht.
+  2. Eingabeaufforderung oder Windows Terminal öffnen, in den Ordner gehen:
+
+     sidterm -k                 Netzwerkkarten zeigen
+     sidterm                    einrichten, dann anmelden
+     sidterm -a PC-ADRESSE -i KARTE -p VAX-ADRESSE
+                                Strecke zur VAX prüfen
+
+     KARTE ist die Nummer aus "sidterm -k". Hängt der PC über eine
+     VPN-Bridge am LAN der VAX, ist es deren Karte (meist "TAP...").
+
+LINUX (vorher einmal: chmod +x sidterm)
+  sudo ./sidterm -k
+  sudo ./sidterm
+  sudo ./sidterm -a PC-ADRESSE -i KARTE -p VAX-ADRESSE
+  Oder einmal "sudo setcap cap_net_raw+ep sidterm", dann geht es ohne sudo.
+
+BEDIENUNG
+  LOGOUT beendet die Sitzung, Strg-F12 oder Strg-] trennt sofort.
+  Strg-C, Strg-Y, Strg-Z usw. gehen an die VAX.
+  Tasten unter Windows:
+     Num / * -        PF1 (GOLD) PF2 PF3 PF4, ebenso F1 bis F4
+     + (Ziffernblock) Komma, mit Umschalt oder Strg Minus
+     übrige Tasten    wie am VT200, Enter im Block ist ENTER
+     F5 bis F12       F5 bis F12, Umschalt-F1 bis -F10 sind F11 bis F20
+     Einfg Entf Pos1 Ende Bild auf/ab
+                      Insert Remove Find Select Prev Next
+  / * - + und die Ziffern werden erst zu Funktionstasten, wenn das Programm
+  auf der VAX den Ziffernblock umschaltet, wie EDT es tut. NumLock ist immer
+  GOLD; die Lampe geht dabei an und aus, das stört nicht. Unter Linux
+  entscheidet das Terminalfenster, dort ist F1 die GOLD-Taste.
+  Einfügen geht mit der rechten Maustaste oder wie im Fenster üblich. Bei
+  langen Texten bricht Strg-C oder Strg-Y den Rest ab.
+  Vor EDT, EVE und anderen Vollbildprogrammen auf der VAX eingeben:
+     $ SET TERMINAL/INQUIRE
+  CTERM überträgt die Fähigkeiten des Terminals nicht von selbst.
+  Die Einstellungen stehen in sidterm.cfg im aktuellen Ordner. Weitere
+  Rechner kommen dort als Zeile "rechner NAME BEREICH.KNOTEN" hinzu,
+  danach "sidterm NAME".
+
+SKRIPT (sidterm -x DATEI NAME) bedient die Sitzung ohne Tastatur:
+     zeit 60            so viele Sekunden höchstens warten (sonst 30)
+     warte Username:    warten, bis die VAX diesen Text schickt
+     sende HUGO         Text und Eingabetaste schicken
+     geheim C:\PW.TXT   letztes Wort der Datei und Eingabetaste schicken
+     datei C:\A.TXT     Inhalt einer Textdatei schicken
+     taste 1B5B41       Zeichen hexadezimal schicken, hier Pfeil hoch
+  Am Ende des Skripts wird getrennt. Rückgabe 0 = gut, 3 = Text kam nicht.
+
+DIE PRÜFUNG (sidterm -p) sagt, woran es liegt:
+  1. Zuhören: Kommt DECnet überhaupt am PC an, und ist die VAX dabei?
+  2. Antwortet die VAX, wenn der PC sie anspricht?
+  3. Kommen auch große Pakete zurück, und wie schnell?
+  Mehr Einzelheiten schreibt "sidterm -v ..." in sidterm.log. Gesendete
+  Daten stehen darin nur mit ihrer Länge, also keine Passwörter. Die
+  Bildschirmausgabe der VAX kann aber darin stehen.
+
+NETZWERK
+  Die MAC-Adresse der Netzwerkkarte bleibt unverändert, TCP/IP läuft
+  daneben normal weiter. Nur die DECnet-Pakete tragen als Absender die
+  DECnet-Adresse, bei 1.1 wäre das AA-00-04-00-01-04. Die Karte läuft
+  dazu im Promiscuous-Modus.
+  WLAN-Karten und Accesspoints lassen fremde Absender meistens nicht durch.
+  DECnet ist kein IP und wird nicht geroutet: Router, NAT und
+  VPN-Verbindungen, die nur IP befördern, leiten es nicht weiter. Eine
+  VPN-Bridge auf Ethernet-Ebene (TAP) schon.
+  Jede DECnet-Adresse darf nur einmal laufen, auch SIDTERM selbst.
+
+BAUEN
+  Im obersten Ordner der Quellen: "make" für Linux, "make win" für Windows (mingw-w64).
+
+LIZENZ
+  GNU General Public License, Version 2 oder neuer, siehe LICENSE.
+  Der DECnet-Kern und CTERM (Ordner decnet) stammen von
+  Torsten Bülck, https://github.com/torstenbuelck/amiga-decnet, Stand
+  a5dfb0ef13e2, Copyright (C) 2026 Torsten Bülck. Für SIDTERM geändert ist nur cterm.c/.h
+  (Zeilenvorschub vor Eingabeaufforderungen, Zurückholen von Befehlen).
+  Teile davon beruhen auf dem DECnet-Code von Linux und auf dnprogs von
+  Christine Caulfield.

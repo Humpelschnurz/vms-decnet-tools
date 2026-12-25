@@ -1,0 +1,12 @@
+# built programs
+/sidterm/sidterm
+/dncopy/dncopy
+*.exe
+*.o
+*.zip
+# settings, passwords and logs never belong here
+*.cfg
+*.log
+*.wav
+*pass*.txt
+*vax*.txt
