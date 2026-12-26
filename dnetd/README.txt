@@ -1,4 +1,4 @@
-DNETD 0.1 and NCP 0.1 - resident DECnet for Windows and Linux
+DNETD 0.2 and NCP 0.1 - resident DECnet for Windows and Linux
 ============================================================
 
 DNETD runs in the background and makes this computer a DECnet Phase IV end

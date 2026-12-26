@@ -328,18 +328,37 @@ void con_pause(void)
 	}
 }
 
-/* Das Handle bleibt offen, bis das Programm endet. Mit Global sieht es auch der
-   Dienst; nur den kurzen Namen nehmen SIDTERM bis 0.10 und DNCOPY bis 0.3. */
+/* Mutex anlegen: NULL = gehoert schon jemand anderem */
+static HANDLE lock_one(const char *name)
+{
+	HANDLE h = CreateMutexA(NULL, FALSE, name);
+
+	if (h && GetLastError() == ERROR_ALREADY_EXISTS) {
+		CloseHandle(h);
+		h = NULL;
+	}
+	return h;
+}
+
+/* Die Handles bleiben offen, bis das Programm endet. Mit Global sieht es auch
+   der Dienst; nur den kurzen Namen nehmen SIDTERM bis 0.10 und DNCOPY bis 0.3.
+   Ein Dienst laeuft in Sitzung 0, dort sind beide Namen dasselbe Objekt. */
 int plat_lock(const char *name)
 {
 	char global[80];
+	DWORD session = 1;
 	HANDLE h;
 
 	snprintf(global, sizeof global, "Global\\%s", name);
-	h = CreateMutexA(NULL, FALSE, global);
-	if (h ? GetLastError() == ERROR_ALREADY_EXISTS : GetLastError() == ERROR_ACCESS_DENIED)
+	h = lock_one(global);
+	if (!h)
 		return -1;
-	return CreateMutexA(NULL, FALSE, name) && GetLastError() == ERROR_ALREADY_EXISTS ? -1 : 0;
+	ProcessIdToSessionId(GetCurrentProcessId(), &session);
+	if (session && !lock_one(name)) {
+		CloseHandle(h);
+		return -1;
+	}
+	return 0;
 }
 
 void plat_wait(int ms)
