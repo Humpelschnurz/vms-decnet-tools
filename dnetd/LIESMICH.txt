@@ -1,0 +1,80 @@
+DNETD 0.1 und NCP 0.1 - residentes DECnet für Windows und Linux
+==============================================================
+
+DNETD läuft im Hintergrund und macht diesen Rechner zu einem DECnet-Phase-IV-
+Endknoten mit einer festen Adresse. SIDTERM (ab 0.12) und DNCOPY (ab 0.4)
+benutzen ihn gemeinsam: beliebige Kombinationen gleichzeitig, bis zu 16
+Verbindungen, alle über diese eine Adresse. NCP richtet DNETD ein und
+verwaltet die Knoten.
+
+Ohne DNETD arbeiten SIDTERM und DNCOPY wie bisher, jedes mit eigener Adresse.
+
+English: see README.TXT
+
+EINRICHTEN UNTER WINDOWS (Npcap muss installiert sein)
+  Eingabeaufforderung als Administrator öffnen:
+
+     dnetd -install
+     ncp SHOW KNOWN LINES                        Netzwerkkarten mit Nummern
+     ncp SET LINE 5                              Nummer der Karte im LAN der VAX
+     ncp SET EXECUTOR ADDRESS PC-ADRESSE NAME MEINPC
+     ncp SET NODE VAX-ADRESSE NAME MEINE
+
+  Die Adresse muss frei sein. SIDTERM oder DNCOPY dürfen dabei nicht mit
+  derselben Adresse laufen. "dnetd -install" kopiert das Programm nach
+  C:\Program Files\DNETD; für eine neue Fassung den Befehl einfach mit ihr
+  wiederholen. Entfernen: dnetd -remove
+
+EINRICHTEN UNTER LINUX
+  Dieselben Befehle mit sudo (sudo ./dnetd -install, sudo ./ncp SET ...).
+  Voraussetzung ist systemd. Anzeigen darf jeder, ändern nur root. SIDTERM
+  und DNCOPY brauchen über DNETD weder sudo noch setcap.
+
+AUSPROBIEREN OHNE DIENST
+  "dnetd" allein läuft im offenen Fenster, bis Strg-C kommt.
+
+NCP
+  "ncp BEFEHL" führt einen Befehl aus, "ncp" allein fragt nach Befehlen.
+
+  SHOW KNOWN NODES          alle Knoten der Datenbank und die, die zu hören sind
+  SHOW ACTIVE NODES         nur die, die gerade zu hören oder verbunden sind
+  SHOW ADJACENT NODES       wer sich auf diesem Ethernet meldet
+  SHOW NODE MEINE           ein Knoten, Name oder Adresse
+  SHOW EXECUTOR             dieser Rechner
+  SHOW KNOWN LINKS          Verbindungen der Programme
+  SHOW KNOWN LINES          Netzwerkkarten
+  SET NODE 1.1 NAME MEINE   eintragen oder umbenennen
+  CLEAR NODE MEINE          austragen
+  CLEAR KNOWN NODES ALL     alle austragen
+  COPY KNOWN NODES FROM MEINE [USER name [PASSWORD passwort]]
+                            übernimmt die Knoten eines VMS-Rechners
+  SET LINE, SET EXECUTOR    siehe oben
+  HELP, EXIT
+
+  Wörter lassen sich abkürzen: SH KN NO.
+
+UNTERSCHIEDE ZU NCP AUF VMS
+  - Es gibt nur eine Datenbank, und sie wird immer gespeichert. DEFINE, LIST
+    und PURGE tun dasselbe wie SET, SHOW und CLEAR.
+  - "reachable" steht nur bei Knoten, die zu hören oder verbunden sind. Bei
+    Knoten hinter einem Router bleibt das Feld leer. Nach dem Start von DNETD
+    dauert es bis zu 15 Sekunden oder länger, bis sich alle gemeldet haben.
+  - COPY überschreibt gleiche Namen und Adressen und löscht nichts. Der
+    eigene Name bleibt.
+
+GUT ZU WISSEN
+  - SIDTERM und DNCOPY kennen die Namen aus der Datenbank. Ihre eigenen
+    Einträge "rechner" gelten weiter, die aus DNETD gehen vor.
+  - Mit -a oder -i arbeiten beide ohne DNETD, mit der angegebenen Adresse.
+  - Adresse und Karte lassen sich nur ändern, wenn keine Verbindung besteht.
+  - Der Rechner ist mit DNETD dauernd im DECnet zu sehen, nicht nur während
+    einer Sitzung. Verbindungen von außen lehnt er ab.
+  - Einstellungen: C:\ProgramData\DNETD\dnetd.cfg, unter Linux /etc/dnetd.cfg.
+    Protokoll: dnetd.log daneben, unter Linux "journalctl -u dnetd".
+  - Unter Windows darf jedes Programm auf diesem PC DNETD benutzen und seine
+    Einstellungen ändern (Port 24579, nur 127.0.0.1, von außen nicht
+    erreichbar).
+
+LIZENZ
+  GNU General Public License, Version 2 oder neuer, siehe LICENSE.
+  DECnet-Kern: Torsten Bülck, https://github.com/torstenbuelck/amiga-decnet

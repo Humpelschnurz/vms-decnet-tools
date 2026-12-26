@@ -1,4 +1,4 @@
-SIDTERM 0.10 - DECnet terminal for Windows and Linux
+SIDTERM 0.12 - DECnet terminal for Windows and Linux
 ====================================================
 
 SIDTERM turns your PC into a DECnet Phase IV end node and logs in to a VAX
@@ -16,6 +16,11 @@ ADDRESSES
   VAX, that nobody else uses. Ask whoever hands out addresses in your
   network first: a duplicate address breaks connections and disturbs the
   other machine. PC-ADDRESS and VAX-ADDRESS below stand for your addresses.
+
+WITH THE DNETD SERVICE (0.12 or later)
+  If DNETD is running, SIDTERM uses its address and node names. Several
+  SIDTERM and DNCOPY can then run at the same time, and no setup is needed:
+  sidterm NAME. With -a or -i SIDTERM works without DNETD.
 
 WINDOWS 10/11 (64 bit)
   1. Install Npcap from https://npcap.com/ (as administrator, the defaults

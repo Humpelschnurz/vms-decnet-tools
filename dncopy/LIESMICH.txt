@@ -1,4 +1,4 @@
-DNCOPY 0.3 - Dateien per DECnet kopieren
+DNCOPY 0.4 - Dateien per DECnet kopieren
 ========================================
 
 Kopiert zwischen diesem PC und der VAX, in beide Richtungen, wie COPY auf
@@ -10,8 +10,9 @@ Einrichten (einmal):
     dncopy -e
 
 fragt nach Karte, Adressen und Benutzer und legt dncopy.cfg neben das
-Programm. DNCOPY braucht eine eigene DECnet-Adresse. Nimmt es die von
-SIDTERM, geht immer nur eines von beiden.
+Programm. DNCOPY braucht dann eine eigene DECnet-Adresse. Läuft der Dienst
+DNETD (ab 0.4), entfällt das Einrichten: DNCOPY benutzt dessen Adresse und
+Knotennamen, auch neben SIDTERM. Mit -a oder -i arbeitet es ohne DNETD.
 
 Beispiele:
 

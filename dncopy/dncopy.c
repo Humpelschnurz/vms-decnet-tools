@@ -24,11 +24,11 @@ int _dowildcard = -1;                   /* *.BAS wie in jeder Unix-Shell */
 #include <termios.h>
 #endif
 
+#include "net.h"
 #include "plat.h"
-#include "decnet/dn.h"
 #include "decnet/dap.h"
 
-#define VERSION  "0.3"
+#define VERSION  "0.4"
 #define CFGFILE  "dncopy.cfg"
 #define MAXHOSTS 32
 #define RECSIZE  512                    /* Saetze binaerer Dateien */
@@ -47,9 +47,7 @@ static char cfgname[600] = CFGFILE;
 static char password[40];
 static int force, mode;                 /* -f; 't', 'b' oder 0 = selbst erkennen */
 static FILE *logfile;
-static unsigned char mymac[6];
-static unsigned long last_tick;
-static int dead;
+static int service;                     /* DNETD laeuft */
 
 void say(const char *fmt, ...)
 {
@@ -71,81 +69,7 @@ static void note(const char *msg)
 	fflush(logfile);
 }
 
-/* ---- Netz ------------------------------------------------------------------ */
-
-static void send_frame(void *ctx, const dn_u8 *dst, const dn_u8 *payload, unsigned len)
-{
-	unsigned char f[ETH_MAXFRAME];
-	unsigned n = 14 + len;
-
-	(void)ctx;
-	if (n > sizeof f)
-		return;
-	memcpy(f, dst, 6);
-	memcpy(f + 6, mymac, 6);
-	f[12] = DN_ETHERTYPE >> 8;
-	f[13] = DN_ETHERTYPE & 0xff;
-	memcpy(f + 14, payload, len);
-	while (n < 60)
-		f[n++] = 0;
-	if (eth_send(f, n))
-		note("Senden misslungen");
-}
-
-static void *xalloc(void *ctx, unsigned n) { (void)ctx; return malloc(n); }
-static void xfree(void *ctx, void *p) { (void)ctx; free(p); }
-static void core_log(void *ctx, int level, const char *msg) { (void)ctx; (void)level; note(msg); }
 static void dap_log(void *ctx, const char *msg) { (void)ctx; note(msg); }
-
-static void net_pump(int ms)
-{
-	unsigned char f[ETH_MAXFRAME];
-	unsigned long t;
-	int n;
-
-	if (ms)
-		plat_wait(ms);
-	while ((n = eth_recv(f, sizeof f)) > 0) {
-		if (!memcmp(f + 6, mymac, 6) || (memcmp(f, mymac, 6) && !(f[0] & 1)))
-			continue;
-		dn_input(f + 6, f, f + 14, (unsigned)n - 14);
-	}
-	if (n < 0)
-		dead = 1;
-	t = plat_ms();
-	if (t - last_tick >= 100) {
-		dn_tick((unsigned)(t - last_tick));
-		last_tick = t;
-	}
-}
-
-static int net_start(void)
-{
-	struct dn_env env;
-	char name[32];
-
-	/* derselbe Name wie bei SIDTERM: eine Adresse darf nur einmal laufen */
-	snprintf(name, sizeof name, "SIDTERM-%s", dn_ntoa(cfg.addr));
-	if (plat_lock(name)) {
-		say("Die Adresse %s ist auf diesem PC schon in Gebrauch (SIDTERM oder DNCOPY).\n"
-		    "Bitte warten oder mit -a eine andere freie Adresse nehmen.\n", dn_ntoa(cfg.addr));
-		return -1;
-	}
-	if (eth_open(cfg.iface))
-		return -1;
-	dn_node_mac(mymac, cfg.addr);
-	memset(&env, 0, sizeof env);
-	env.send_frame = send_frame;
-	env.alloc = xalloc;
-	env.free = xfree;
-	env.log = core_log;
-	env.loglevel = logfile ? DN_LOG_DEBUG : DN_LOG_ERR;
-	dn_init(&env, cfg.addr);
-	dn_seed_links((dn_u16)(time(NULL) ^ (plat_ms() << 4)));
-	last_tick = plat_ms();
-	dn_tick(0);
-	return 0;
-}
 
 /* ---- Verbindung zu FAL ------------------------------------------------------ */
 
@@ -233,7 +157,7 @@ static long link_read(void *ctx, unsigned char *buf, long max, long timeout)
 
 	(void)ctx;
 	while (!ses.head) {
-		if (ses.gone || dead || plat_stopped())
+		if (ses.gone || net_dead || plat_stopped())
 			return -1;
 		if ((long)(plat_ms() - t) >= timeout)
 			return 0;
@@ -249,11 +173,11 @@ static long link_read(void *ctx, unsigned char *buf, long max, long timeout)
 static int link_put(const unsigned char *buf, unsigned n)
 {
 	/* nicht die ganze Datei in die Warteschlange legen */
-	while (ses.link && dn_pending(ses.link) >= 12 && !dead && !plat_stopped())
+	while (ses.link && net_pending(ses.link) >= 12 && !net_dead && !plat_stopped())
 		net_pump(20);
-	if (!ses.link || dead || plat_stopped())
+	if (!ses.link || net_dead || plat_stopped())
 		return -1;
-	return dn_send(ses.link, buf, n);
+	return net_send(ses.link, buf, n);
 }
 
 static int link_flush(void)
@@ -283,8 +207,8 @@ static void link_close(void)
 	struct msg *m;
 
 	if (ses.link) {
-		dn_disconnect(ses.link, 0, NULL, 0);
-		while (!ses.gone && !dead && plat_ms() - t < 1000)
+		net_disconnect(ses.link, 0);
+		while (!ses.gone && !net_dead && plat_ms() - t < 1000)
 			net_pump(20);
 	}
 	while ((m = next_msg()) != NULL)
@@ -307,8 +231,8 @@ static int link_open(dn_u16 node)
 	req.srcname = "DNCOPY";
 	req.user = cfg.user;
 	req.password = password;
-	ses.link = dn_connect(&req, &handler);
-	while (ses.link && !ses.up && !ses.gone && !dead && !plat_stopped() &&
+	ses.link = net_connect(&req, &handler);
+	while (ses.link && !ses.up && !ses.gone && !net_dead && !plat_stopped() &&
 	       plat_ms() - t < 60000)
 		net_pump(20);
 	if (!ses.up || ses.gone) {
@@ -364,25 +288,6 @@ static void dap_failed(const char *what)
 }
 
 /* ---- Einstellungen ----------------------------------------------------------- */
-
-static int parse_addr(const char *s, dn_u16 *out)
-{
-	unsigned a, n;
-	char c;
-
-	if (sscanf(s, "%u.%u%c", &a, &n, &c) != 2 || a < 1 || a > 63 || n < 1 || n > 1023)
-		return -1;
-	*out = (dn_u16)(a << 10 | n);
-	return 0;
-}
-
-static int same_name(const char *a, const char *b)
-{
-	for (; *a && *b; a++, b++)
-		if (toupper((unsigned char)*a) != toupper((unsigned char)*b))
-			return 0;
-	return *a == *b;
-}
 
 /* neben dem Programm, damit es aus jedem Verzeichnis laeuft */
 static void find_cfg(void)
@@ -568,7 +473,7 @@ static int setup(void)
 		if (ask("Nummer der Karte im LAN der VAX: ", s, sizeof s))
 			return -1;
 	} while (!*s || pick_card(s));
-	say("DNCOPY braucht eine eigene DECnet-Adresse, nicht die von SIDTERM.\n");
+	say("Ohne den Dienst DNETD braucht DNCOPY eine eigene DECnet-Adresse.\n");
 	do {
 		if (ask("Freie Adresse für DNCOPY (BEREICH.KNOTEN): ", s, sizeof s))
 			return -1;
@@ -602,15 +507,18 @@ static const char *remote(const char *s, dn_u16 *node)
 	if (p - s < (long)sizeof name) {
 		memcpy(name, s, (size_t)(p - s));
 		name[p - s] = 0;
-		for (i = 0; i < cfg.nhosts; i++)
+		if (service)
+			net_node(name, node, NULL);
+		for (i = 0; i < cfg.nhosts && !*node; i++)
 			if (same_name(name, cfg.hosts[i].name))
 				*node = cfg.hosts[i].addr;
 		if (!*node)
 			parse_addr(name, node);
 	}
 	if (!*node)
-		say("Den Rechner in %s kenne ich nicht. Bekannte stehen in %s,\n"
-		    "eine Adresse wie 1.1:: geht auch.\n", s, cfgname);
+		say("Den Rechner in %s kenne ich nicht. Bekannte %s%s,\n"
+		    "eine Adresse wie 1.1:: geht auch.\n", s,
+		    service ? "zeigt ncp SHOW KNOWN NODES" : "stehen in ", service ? "" : cfgname);
 	return p + 2;
 }
 
@@ -1057,13 +965,14 @@ static int usage(void)
 	    "  -t / -b     als Text / binär behandeln, sonst erkennt DNCOPY es selbst\n"
 	    "  -f          vorhandene Dateien auf diesem PC ersetzen\n"
 	    "  -a B.K      eigene DECnet-Adresse     -i KARTE   Netzwerkkarte\n"
+	    "              (mit -a oder -i läuft DNCOPY ohne den Dienst DNETD)\n"
 	    "  -k          Karten zeigen             -v DATEI   Protokoll schreiben\n");
 	return 2;
 }
 
 static int run(int argc, char **argv)
 {
-	int c, dir = 0, i, nsrc, failed = 0;
+	int c, dir = 0, i, nsrc, failed = 0, own = 0;
 	const char *to = NULL, *spec;
 	dn_u16 dst = 0, src = 0;
 
@@ -1084,10 +993,12 @@ static int run(int argc, char **argv)
 				say("%s ist keine DECnet-Adresse.\n", optarg);
 				return 2;
 			}
+			own = 1;
 			break;
 		case 'i':
 			if (pick_card(optarg))
 				return 2;
+			own = 1;
 			break;
 		case 'k': return show_cards() > 0 ? 0 : 1;
 		case 'e': return setup() ? 1 : 0;
@@ -1109,7 +1020,11 @@ static int run(int argc, char **argv)
 	argv += optind;
 	if (argc < (dir ? 1 : 2) || (dir && argc > 1))
 		return usage();
-	if (!cfg.iface[0] || !cfg.addr) {
+	if (logfile)
+		net_note = note;
+	/* wer Adresse oder Karte angibt, will sie auch benutzen */
+	service = !own && net_service("DNCOPY");
+	if (!service && (!cfg.iface[0] || !cfg.addr)) {
 		say("DNCOPY ist noch nicht eingerichtet: dncopy -e\n");
 		return 2;
 	}
@@ -1147,9 +1062,9 @@ static int run(int argc, char **argv)
 		if (ask_hidden(q, password, sizeof password))
 			return 1;
 	}
-	if (net_start())
+	if (net_start(cfg.iface, cfg.addr))
 		return 1;
-	for (i = 0; i < nsrc && !plat_stopped() && !dead; i++) {
+	for (i = 0; i < nsrc && !plat_stopped() && !net_dead; i++) {
 		dn_u16 node = dst;
 
 		spec = remote(argv[i], &node);
@@ -1161,8 +1076,7 @@ static int run(int argc, char **argv)
 			failed += store(node, argv[i], to) != 0;
 	}
 	link_close();
-	dn_shutdown();
-	eth_close();
+	net_stop();
 	memset(password, 0, sizeof password);
 	return failed || i < nsrc || plat_stopped() ? 1 : 0;
 }

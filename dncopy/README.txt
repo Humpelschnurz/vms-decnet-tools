@@ -1,4 +1,4 @@
-DNCOPY 0.3 - copy files over DECnet
+DNCOPY 0.4 - copy files over DECnet
 ===================================
 
 Copies files between this PC and a VAX or Alpha running VMS, in both
@@ -26,6 +26,10 @@ SETTING UP (once)
   DNCOPY needs a DECnet address of its own that nobody else uses. Ask whoever
   hands out addresses in your network first. With the address of SIDTERM only
   one of the two can run at a time.
+
+  If the DNETD service is running (0.4 or later), no setup is needed: DNCOPY
+  uses its address and node names, also next to SIDTERM. With -a or -i it
+  works without DNETD.
 
 EXAMPLES
 

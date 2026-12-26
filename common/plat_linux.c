@@ -21,6 +21,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "ipc.h"
 #include "plat.h"
 
 static int sock = -1, ifindex, raw, utf8, in_eof;
@@ -268,10 +269,17 @@ int plat_lock(const char *name)
 
 void plat_wait(int ms)
 {
-	struct pollfd pfd[2] = { { sock, POLLIN, 0 }, { 0, POLLIN, 0 } };
+	struct pollfd pfd[66];
+	int n = ipc_pollfds(pfd, 64);
 
+	pfd[n].fd = sock;
+	pfd[n++].events = POLLIN;
 	/* ohne Roh-Modus (Suche, Verbindungsaufbau) nicht auf Tasten achten */
-	poll(pfd, raw && !in_eof ? 2 : 1, ms);
+	if (raw && !in_eof) {
+		pfd[n].fd = 0;
+		pfd[n++].events = POLLIN;
+	}
+	poll(pfd, (nfds_t)n, ms);
 }
 
 unsigned long plat_ms(void)

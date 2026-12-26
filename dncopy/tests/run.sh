@@ -1,7 +1,8 @@
 #!/bin/bash
 # prueft dncopy gegen falsim; braucht root (Netzwerk-Namespace)
 cd "$(dirname "$0")"; T=$(mktemp -d); bad=0
-gcc -O1 -std=gnu99 -D_GNU_SOURCE -w -I../.. -I../../common -o $T/falsim falsim.c ../../common/plat_linux.c ../../decnet/nsp.c ../../decnet/routing.c || exit 1
+export DNETD_SOCKET=$T/keiner    # hier ohne den Dienst
+gcc -O1 -std=gnu99 -D_GNU_SOURCE -w -I../.. -I../../common -o $T/falsim falsim.c ../../common/plat_linux.c ../../common/ipc.c ../../decnet/nsp.c ../../decnet/routing.c || exit 1
 ip netns add dnt; ip link add dnv0 type veth peer name dnv1 netns dnt
 ip link set dnv0 up; ip -n dnt link set dnv1 up
 ip netns exec dnt $T/falsim dnv1 > $T/sim.log & P=$!

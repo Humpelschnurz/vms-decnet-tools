@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ipc.h"
 #include "plat.h"
 #include "keys.h"
 
@@ -180,6 +181,8 @@ int eth_recv(unsigned char *frame, unsigned max)
 	struct pcap_pkthdr *h;
 	int r;
 
+	if (!pc)
+		return -1;
 	while ((r = p_next_ex(pc, &h, &d)) == 1) {
 		if (h->caplen <= 14 || h->caplen > max || d[12] != 0x60 || d[13] != 0x03)
 			continue;
@@ -194,6 +197,7 @@ void eth_close(void)
 	if (pc)
 		p_close(pc);
 	pc = NULL;
+	pcev = NULL;
 }
 
 static BOOL WINAPI on_ctrl(DWORD type)
@@ -324,27 +328,40 @@ void con_pause(void)
 	}
 }
 
-/* das Handle bleibt offen, bis das Programm endet */
+/* Das Handle bleibt offen, bis das Programm endet. Mit Global sieht es auch der
+   Dienst; nur den kurzen Namen nehmen SIDTERM bis 0.10 und DNCOPY bis 0.3. */
 int plat_lock(const char *name)
 {
+	char global[80];
+	HANDLE h;
+
+	snprintf(global, sizeof global, "Global\\%s", name);
+	h = CreateMutexA(NULL, FALSE, global);
+	if (h ? GetLastError() == ERROR_ALREADY_EXISTS : GetLastError() == ERROR_ACCESS_DENIED)
+		return -1;
 	return CreateMutexA(NULL, FALSE, name) && GetLastError() == ERROR_ALREADY_EXISTS ? -1 : 0;
 }
 
 void plat_wait(int ms)
 {
-	HANDLE h[2];
+	HANDLE h[3], ipc = ipc_event();
 	DWORD n = 0;
 
-	if (ms > 10 && !pcev)
+	if (ms > 10 && pc && !pcev)
 		ms = 10;
+	if (ipc)
+		h[n++] = ipc;
 	if (pcev)
 		h[n++] = pcev;
 	if (raw)
 		h[n++] = hin;
 	if (n)
 		WaitForMultipleObjects(n, h, FALSE, (DWORD)ms);
-	else
-		Sleep((DWORD)ms);
+	if (ipc)
+		ResetEvent(ipc);        /* danach werden alle Verbindungen gelesen */
+	if (n)
+		return;
+	Sleep((DWORD)ms);
 }
 
 unsigned long plat_ms(void)

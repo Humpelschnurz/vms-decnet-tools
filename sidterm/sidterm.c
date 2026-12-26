@@ -17,13 +17,13 @@
 #include <string.h>
 #include <time.h>
 
+#include "net.h"
 #include "plat.h"
 #include "keys.h"
 #include "sound.h"
-#include "decnet/dn.h"
 #include "decnet/cterm.h"
 
-#define VERSION   "0.10"
+#define VERSION   "0.12"
 #define CFGFILE   "sidterm.cfg"
 #define LOGFILE   "sidterm.log"
 #define MAXHOSTS  32
@@ -38,10 +38,7 @@ static struct {
 } cfg;
 
 static FILE *logfile;
-static unsigned char mymac[6];
-static unsigned long last_tick;
-static unsigned maxframe;               /* groesster DECnet-Rahmen, fuer die Pruefung */
-static int dead;                        /* Netzwerkkarte weg */
+static int service;                     /* DNETD laeuft, die Karte bleibt ihm */
 
 /* in einem Stueck an die Konsole: Windows zerlegt sonst die Umlaute */
 void say(const char *fmt, ...)
@@ -73,13 +70,13 @@ static void note(const char *fmt, ...)
 }
 
 /* Gesendetes nur mit Laenge: darin koennen Passwoerter stehen */
-static void note_frame(const char *dir, const unsigned char *f, unsigned n, int content)
+static void note_frame(int out, const unsigned char *f, unsigned n)
 {
-	unsigned i;
+	unsigned i, content = !out;
 
 	if (!logfile)
 		return;
-	fprintf(logfile, "%10lu %s %02x-%02x-%02x-%02x-%02x-%02x %u", plat_ms(), dir,
+	fprintf(logfile, "%10lu %s %02x-%02x-%02x-%02x-%02x-%02x %u", plat_ms(), out ? "->" : "<-",
 	        f[content ? 6 : 0], f[content ? 7 : 1], f[content ? 8 : 2],
 	        f[content ? 9 : 3], f[content ? 10 : 4], f[content ? 11 : 5], n);
 	if (content) {
@@ -91,112 +88,12 @@ static void note_frame(const char *dir, const unsigned char *f, unsigned n, int 
 	fflush(logfile);
 }
 
-/* ---- Umgebung fuer den DECnet-Kern --------------------------------------- */
-
-static void send_frame(void *ctx, const dn_u8 *dst, const dn_u8 *payload, unsigned len)
+static void note_core(const char *msg)
 {
-	unsigned char f[ETH_MAXFRAME];
-	unsigned n = 14 + len;
-
-	(void)ctx;
-	if (n > sizeof f)
-		return;
-	memcpy(f, dst, 6);
-	memcpy(f + 6, mymac, 6);
-	f[12] = DN_ETHERTYPE >> 8;
-	f[13] = DN_ETHERTYPE & 0xff;
-	memcpy(f + 14, payload, len);
-	while (n < 60)
-		f[n++] = 0;
-	if (n > maxframe)
-		maxframe = n;
-	note_frame("->", f, n, 0);
-	if (eth_send(f, n))
-		note("Senden misslungen");
-}
-
-static void *xalloc(void *ctx, unsigned n) { (void)ctx; return malloc(n); }
-static void xfree(void *ctx, void *p) { (void)ctx; free(p); }
-
-static void core_log(void *ctx, int level, const char *msg)
-{
-	(void)ctx;
-	(void)level;
 	note("%s", msg);
 }
 
-static void net_pump(int ms)
-{
-	unsigned char f[ETH_MAXFRAME];
-	unsigned long t;
-	int n;
-
-	plat_wait(ms);
-	while ((n = eth_recv(f, sizeof f)) > 0) {
-		if (!memcmp(f + 6, mymac, 6) || (memcmp(f, mymac, 6) && !(f[0] & 1)))
-			continue;
-		if ((unsigned)n > maxframe)
-			maxframe = (unsigned)n;
-		note_frame("<-", f, (unsigned)n, 1);
-		dn_input(f + 6, f, f + 14, (unsigned)n - 14);
-	}
-	if (n < 0)
-		dead = 1;
-	t = plat_ms();
-	if (t - last_tick >= 100) {
-		dn_tick((unsigned)(t - last_tick));
-		last_tick = t;
-	}
-}
-
-static int net_start(void)
-{
-	struct dn_env env;
-	char name[32];
-
-	snprintf(name, sizeof name, "SIDTERM-%s", dn_ntoa(cfg.addr));
-	if (plat_lock(name)) {
-		say("Auf diesem PC läuft schon ein SIDTERM mit der Adresse %s. Beide Sitzungen\n"
-		    "würden sich gegenseitig trennen. Bitte mit -a eine andere freie Adresse nehmen.\n",
-		    dn_ntoa(cfg.addr));
-		return -1;
-	}
-	if (eth_open(cfg.iface))
-		return -1;
-	dn_node_mac(mymac, cfg.addr);
-	memset(&env, 0, sizeof env);
-	env.send_frame = send_frame;
-	env.alloc = xalloc;
-	env.free = xfree;
-	env.log = core_log;
-	env.loglevel = logfile ? DN_LOG_DEBUG : DN_LOG_ERR;
-	dn_init(&env, cfg.addr);
-	dn_seed_links((dn_u16)(time(NULL) ^ (plat_ms() << 4)));
-	last_tick = plat_ms();
-	dn_tick(0);
-	return 0;
-}
-
 /* ---- Adressen und Einstellungen ------------------------------------------ */
-
-static int parse_addr(const char *s, dn_u16 *out)
-{
-	unsigned a, n;
-	char c;
-
-	if (sscanf(s, "%u.%u%c", &a, &n, &c) != 2 || a < 1 || a > 63 || n < 1 || n > 1023)
-		return -1;
-	*out = (dn_u16)(a << 10 | n);
-	return 0;
-}
-
-static int same_name(const char *a, const char *b)
-{
-	for (; *a && *b; a++, b++)
-		if ((*a >= 'a' && *a <= 'z' ? *a - 32 : *a) != (*b >= 'a' && *b <= 'z' ? *b - 32 : *b))
-			return 0;
-	return *a == *b;
-}
 
 static void load_cfg(void)
 {
@@ -256,6 +153,12 @@ static int find_host(const char *s, dn_u16 *out)
 			return 0;
 		}
 	return parse_addr(s, out);
+}
+
+/* die Namen aus DNETD gehen vor */
+static int find_node(const char *s, dn_u16 *out)
+{
+	return service && !net_node(s, out, NULL) ? 0 : find_host(s, out);
 }
 
 /* ---- Suche: nur zuhoeren, nichts senden ----------------------------------- */
@@ -515,14 +418,14 @@ static int link_open(dn_u16 node, int object)
 	req.node = node;
 	req.objnum = (dn_u8)object;
 	req.srcname = "SIDTERM";
-	ses.link = dn_connect(&req, &handler);
-	while (ses.link && !ses.up && !ses.gone && !dead && !plat_stopped() &&
+	ses.link = net_connect(&req, &handler);
+	while (ses.link && !ses.up && !ses.gone && !net_dead && !plat_stopped() &&
 	       plat_ms() - t < 30000)
 		net_pump(50);
 	if (ses.up && !ses.gone)
 		return 0;
 	if (!ses.gone)
-		ses.reason = dead ? 41 : 38;
+		ses.reason = net_dead ? 41 : 38;
 	return -1;
 }
 
@@ -532,8 +435,8 @@ static void link_close(void)
 	unsigned long t = plat_ms();
 
 	if (ses.link) {
-		dn_disconnect(ses.link, 0, NULL, 0);
-		while (!ses.gone && !dead && plat_ms() - t < 1000)
+		net_disconnect(ses.link, 0);
+		while (!ses.gone && !net_dead && plat_ms() - t < 1000)
 			net_pump(50);
 	}
 	while ((m = next_msg()) != NULL)
@@ -543,7 +446,7 @@ static void link_close(void)
 static int net_write(void *ctx, const unsigned char *buf, long n)
 {
 	(void)ctx;
-	return ses.link ? dn_send(ses.link, buf, (unsigned)n) : -1;
+	return ses.link ? net_send(ses.link, buf, (unsigned)n) : -1;
 }
 
 /* ---- Skript: Anmeldung ohne Tastatur ------------------------------------- */
@@ -1038,13 +941,15 @@ static int login(dn_u16 node, const char *termtype)
 	unsigned long t, last;
 	int rc = 0, quit = 0;
 
-	if (node == cfg.addr) {
+	if (net_start(cfg.iface, cfg.addr))
+		return 1;
+	if (node == net_addr()) {
+		net_stop();
 		say("Der PC und der Zielrechner haben dieselbe Adresse.\n");
 		return 1;
 	}
-	if (net_start())
-		return 1;
-	say("%s, Verbindung zu %s ... Abbruch mit Strg-C\n", dn_ntoa(cfg.addr), dn_ntoa(node));
+	say("%s%s, Verbindung zu %s ... Abbruch mit Strg-C\n", dn_ntoa(net_addr()),
+	    service ? " über DNETD" : "", dn_ntoa(node));
 
 	if (link_open(node, CTERM_OBJECT)) {
 		if (!plat_stopped())
@@ -1088,7 +993,7 @@ static int login(dn_u16 node, const char *termtype)
 			slow_packet(c.read_pending);
 		else
 			slow_step();
-		if (c.unbound || ses.gone || dead)
+		if (c.unbound || ses.gone || net_dead)
 			break;
 		for (; asked; asked--) {
 			const char *id = strcmp(c.termtype, "VT100") ? "\033[?62;1;6c" : "\033[?1;2c";
@@ -1125,8 +1030,8 @@ static int login(dn_u16 node, const char *termtype)
 	hold_flush();
 	sound_close();
 	con_restore();
-	if (dead)
-		say("\nDie Netzwerkkarte antwortet nicht mehr.\n");
+	if (net_dead)
+		say(service ? "\nDNETD wurde beendet.\n" : "\nDie Netzwerkkarte antwortet nicht mehr.\n");
 	else if (c.unbound || !ses.gone || ses.reason == 0)
 		say("\nSitzung beendet.\n");
 	else {
@@ -1137,8 +1042,7 @@ static int login(dn_u16 node, const char *termtype)
 		rc = 3;
 done:
 	link_close();
-	dn_shutdown();
-	eth_close();
+	net_stop();
 	return rc;
 }
 
@@ -1161,7 +1065,7 @@ static long echo(unsigned n)
 		buf[i] = (unsigned char)(i * 7);
 	if (net_write(NULL, buf, (long)n))
 		return -1;
-	while (!(m = next_msg()) && !ses.gone && !dead && !plat_stopped() &&
+	while (!(m = next_msg()) && !ses.gone && !net_dead && !plat_stopped() &&
 	       plat_ms() - t < 15000)
 		net_pump(20);
 	if (!m)
@@ -1176,24 +1080,29 @@ static int probe(dn_u16 node)
 	static const unsigned sizes[] = { 40, 200, 500, 1000, 1400 };
 	unsigned char mac[6];
 	unsigned i, lost = 0, slow = 0;
-	int hears, silent;
+	int hears = 0, silent;
 
-	dn_node_mac(mac, cfg.addr);
+	dn_node_mac(mac, service ? net_addr() : cfg.addr);
 	say("1. Ist %s zu hören?\n", dn_ntoa(node));
-	if (scan(60, node))
+	if (service) {
+		dn_u16 a;
+
+		net_node(dn_ntoa(node), &a, &hears);
+		say(hears ? "Ja, DNETD hört ihn.\n" : "DNETD hört ihn zurzeit nicht.\n");
+	} else if (scan(60, node) || plat_stopped()) {
 		return 1;
-	if (plat_stopped())
-		return 1;
-	hears = was_heard(node);
-	if (was_heard(cfg.addr)) {
+	} else {
+		hears = was_heard(node);
+	}
+	if (!service && was_heard(cfg.addr)) {
 		say("\nERGEBNIS: Die Adresse %s ist schon vergeben. Bitte eine andere nehmen.\n",
 		    dn_ntoa(cfg.addr));
 		return 1;
 	}
 
 	say("\n2. Antwortet %s? (PC sendet als %s, %02X-%02X-%02X-%02X-%02X-%02X)\n", dn_ntoa(node),
-	    dn_ntoa(cfg.addr), mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-	if (net_start())
+	    dn_ntoa(service ? net_addr() : cfg.addr), mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+	if (net_start(cfg.iface, cfg.addr))
 		return 1;
 	if (link_open(node, MIRROR_OBJECT)) {
 		/* 38 und 39 meldet der DECnet-Kern selbst, wenn nichts zurueckkommt */
@@ -1207,6 +1116,9 @@ static int probe(dn_u16 node)
 			say("Nein.\n\nERGEBNIS: Der PC hört die VAX, bekommt aber keine Antwort. Vermutlich\n"
 			    "lässt ein Gerät dazwischen (WLAN, VPN-Bridge, Switch mit Portschutz) die\n"
 			    "DECnet-MAC-Adresse des PCs nicht durch.\n");
+		else if (service)
+			say("Nein.\n\nERGEBNIS: Weder Hello noch Antwort. Welche Rechner DNETD hört, zeigt\n"
+			    "ncp SHOW ADJACENT NODES. Ist dort keiner, ist es wohl die falsche Karte.\n");
 		else if (nframes)
 			say("Nein.\n\nERGEBNIS: DECnet anderer Rechner kommt an, %s aber nicht.\n"
 			    "Stimmt die Adresse, und läuft dort DECnet?\n", dn_ntoa(node));
@@ -1214,8 +1126,7 @@ static int probe(dn_u16 node)
 			say("Nein.\n\nERGEBNIS: Auf dieser Karte ist gar kein DECnet zu hören. Entweder ist es\n"
 			    "die falsche Karte, oder ein Gerät dazwischen leitet nur IP weiter.\n");
 		link_close();
-		dn_shutdown();
-		eth_close();
+		net_stop();
 		return silent;
 	}
 	say("Ja.\n\n3. Kommen auch große Pakete durch? Je %d Echos:\n", ROUNDS);
@@ -1225,7 +1136,7 @@ static int probe(dn_u16 node)
 
 		if (ses.maxlen && sizes[i] > ses.maxlen)
 			break;
-		maxframe = 0;
+		net_maxframe = 0;
 		for (r = 0; r < ROUNDS && !lost && !plat_stopped(); r++) {
 			ms = echo(sizes[i]);
 			if (ms < 0) {
@@ -1241,9 +1152,11 @@ static int probe(dn_u16 node)
 		}
 		if (lost)
 			say("  %4u Byte: kein Echo\n", sizes[i]);
+		else if (service)
+			say("  %4u Byte: %ld bis %ld ms\n", sizes[i], min, max);
 		else
 			say("  %4u Byte: %ld bis %ld ms, größter Rahmen %u Byte\n", sizes[i], min, max,
-			    maxframe);
+			    net_maxframe);
 	}
 	if (!plat_stopped()) {
 		if (lost)
@@ -1257,8 +1170,7 @@ static int probe(dn_u16 node)
 			say("\nERGEBNIS: DECnet zur VAX geht einwandfrei.\n");
 	}
 	link_close();
-	dn_shutdown();
-	eth_close();
+	net_stop();
 	return lost != 0;
 }
 
@@ -1275,8 +1187,8 @@ static int usage(void)
 	       "  sidterm -s [SEKUNDEN]    DECnet-Rechner im Netz suchen (nur zuhören)\n"
 	       "  sidterm -p [NAME]        prüft die Strecke und sagt, woran es scheitert\n\n"
 	       "Davor sind möglich:\n"
-	       "  -a BEREICH.KNOTEN        Adresse dieses PCs\n"
-	       "  -i KARTE                 Nummer aus -k oder Name\n"
+	       "  -a BEREICH.KNOTEN        Adresse dieses PCs (dann ohne den Dienst DNETD)\n"
+	       "  -i KARTE                 Nummer aus -k oder Name (ebenso)\n"
 	       "  -t TYP                   gemeldeter Terminaltyp, sonst VT200\n"
 	       "  -x DATEI                 Skript statt Tastatur, siehe LIESMICH.TXT\n"
 	       "  -q                       ohne Ton\n"
@@ -1291,7 +1203,7 @@ static int run(int argc, char **argv)
 	const char *termtype = "VT200";
 	dn_u16 node;
 	const char *wavfile = NULL;
-	int i, check = 0, mute = 0;
+	int i, check = 0, mute = 0, own = 0;
 
 	load_cfg();
 	for (i = 1; i < argc && argv[i][0] == '-'; i++) {
@@ -1321,11 +1233,13 @@ static int run(int argc, char **argv)
 		case 'a':
 			if (!arg || parse_addr(arg, &cfg.addr))
 				return usage();
+			own = 1;
 			i++;
 			break;
 		case 'i':
 			if (!arg || pick_card(arg))
 				return arg ? 1 : usage();
+			own = 1;
 			i++;
 			break;
 		case 'x':
@@ -1359,11 +1273,21 @@ static int run(int argc, char **argv)
 	}
 	if (argc - i > 1)
 		return usage();
-	if ((!cfg.iface[0] || !cfg.addr || (i == argc && !cfg.nhosts)) && setup())
+	if (logfile) {
+		net_note = note_core;
+		net_frame = note_frame;
+	}
+	/* wer Adresse oder Karte angibt, will sie auch benutzen */
+	service = !own && net_service("SIDTERM");
+	if (service && i == argc && !cfg.nhosts) {
+		say("Bitte einen Rechner angeben: sidterm NAME. Bekannte zeigt: ncp SHOW KNOWN NODES\n");
+		return 1;
+	}
+	if (!service && (!cfg.iface[0] || !cfg.addr || (i == argc && !cfg.nhosts)) && setup())
 		return 1;
 	if (i == argc)
 		node = cfg.hosts[0].addr;
-	else if (find_host(argv[i], &node)) {
+	else if (find_node(argv[i], &node)) {
 		say("Rechner %s ist nicht eingetragen.\n", argv[i]);
 		return 1;
 	}

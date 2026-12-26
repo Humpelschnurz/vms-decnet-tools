@@ -1,6 +1,6 @@
-# SIDTERM and DNCOPY
+# SIDTERM, DNCOPY and DNETD
 
-Two DECnet Phase IV programs for Windows and Linux. The PC becomes a DECnet
+DECnet Phase IV programs for Windows and Linux. The PC becomes a DECnet
 end node itself; nothing has to be installed on the VMS side.
 
 - **SIDTERM** logs in to a VAX or Alpha running VMS the way `SET HOST` does
@@ -9,13 +9,18 @@ end node itself; nothing has to be installed on the VMS side.
 - **DNCOPY** copies files between the PC and VMS in both directions, like
   `COPY` (DAP, talks to FAL).
   Manual: [English](dncopy/README.txt), [Deutsch](dncopy/LIESMICH.txt)
+- **DNETD** is optional: a resident DECnet service that lets all programs share
+  one address, with **NCP** to manage it and its node names
+  (`SHOW KNOWN NODES`, `COPY KNOWN NODES FROM`).
+  Manual: [English](dnetd/README.txt), [Deutsch](dnetd/LIESMICH.txt)
 
 Tested with VAX/VMS 5.5-2H4 and Windows 11. The programs themselves speak
 German for now; the English manuals translate the questions of the first run.
 
 ## Before you start
 
-- Every program needs a DECnet address (`AREA.NODE`) that nobody else uses.
+- Without DNETD every program needs a DECnet address (`AREA.NODE`) that nobody
+  else uses; with DNETD one address is enough.
   Ask whoever hands out addresses in your network: a duplicate address
   disturbs the other machine.
 - Windows needs [Npcap](https://npcap.com/), Linux needs root or `setcap`.
@@ -25,21 +30,25 @@ German for now; the English manuals translate the questions of the first run.
 
     make          # Linux
     make win      # Windows, needs gcc-mingw-w64-x86-64
-    make check    # tests DNCOPY against a small FAL imitation, needs root
+    make check    # runs the tests against a small imitation of FAL and NML, needs root
 
 | Folder    | Contents                                               |
 |-----------|--------------------------------------------------------|
 | `decnet`  | DECnet core, CTERM (terminal) and DAP (files)          |
-| `common`  | Ethernet, console and keyboard for Windows and Linux   |
+| `common`  | Ethernet, console, link to DNETD, Windows and Linux    |
 | `sidterm` | the terminal and the SID emulation                     |
 | `dncopy`  | the copy program and its tests                         |
+| `dnetd`   | the resident service and its tests                     |
+| `ncp`     | the control program for DNETD                          |
 
 ## Auf Deutsch
 
 SIDTERM ist ein DECnet-Terminal mit SID-Ton, DNCOPY kopiert Dateien per
-DECnet, beide für Windows und Linux. Die deutschen Anleitungen heißen
-[sidterm/LIESMICH.txt](sidterm/LIESMICH.txt) und
-[dncopy/LIESMICH.txt](dncopy/LIESMICH.txt).
+DECnet, beide für Windows und Linux. DNETD ist ein Dienst, über den alle eine
+gemeinsame DECnet-Adresse benutzen; NCP verwaltet ihn. Die deutschen Anleitungen heißen
+[sidterm/LIESMICH.txt](sidterm/LIESMICH.txt),
+[dncopy/LIESMICH.txt](dncopy/LIESMICH.txt) und
+[dnetd/LIESMICH.txt](dnetd/LIESMICH.txt).
 
 ## License and credits
 
@@ -51,5 +60,5 @@ a5dfb0ef13e2, Copyright (C) 2026 Torsten Bülck. `cterm.c/.h` and `dap.c/.h`
 were changed; the comments at the top of `cterm.c` and `dap.h` say how. Parts
 are based on the DECnet code of Linux and on dnprogs by Christine Caulfield.
 
-Everything else, SIDTERM and DNCOPY themselves: Copyright (C) 2026
+Everything else, the programs themselves: Copyright (C) 2026
 Humpelschnurz.
