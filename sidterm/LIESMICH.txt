@@ -1,8 +1,8 @@
-SIDTERM 0.13 - DECnet-Terminal für Windows und Linux
-===================================================
+SIDTERM 0.14 - DECnet- und LAT-Terminal für Windows und Linux
+=============================================================
 
 SIDTERM macht den PC zu einem DECnet-Phase-IV-Endknoten und meldet sich wie
-SET HOST (CTERM) an der VAX an. Auf der VAX ist nichts zu installieren.
+SET HOST (CTERM) an der VAX an, oder per LAT wie ein Terminalserver. Auf der VAX ist nichts zu installieren.
 Programme auf der VAX können über die Lautsprecher des PCs SID-Töne spielen.
 
 English: see README.TXT
@@ -12,6 +12,9 @@ ADRESSEN
   Bereich der VAX. Bitte vorher den fragen, der die Adressen im Netz vergibt:
   Eine doppelte Adresse trennt Verbindungen und stört den anderen Rechner.
   Unten stehen dafür die Platzhalter PC-ADRESSE und VAX-ADRESSE.
+
+NEU IN 0.14
+  Anmeldung per LAT, siehe unten.
 
 NEU IN 0.13
   Alle Meldungen des Programms sind jetzt englisch.
@@ -81,6 +84,22 @@ WINDOWS 10/11
      KARTE ist die Nummer aus "sidterm -k". Hängt der PC über eine
      VPN-Bridge am LAN der VAX, ist es deren Karte (meist "TAP...").
 
+LAT
+     sidterm /LAT DIENST        an einem LAT-Dienst anmelden, er heißt oft
+                                wie der Rechner
+     sidterm /LAT               Dienste auflisten
+  Statt /LAT geht auch -l. LAT braucht keine DECnet-Adresse und auf der VAX
+  kein DECnet, dort muss aber LAT laufen, und es geht nur innerhalb eines
+  Ethernets (oder einer VPN-Bridge). Auf VMS startet man es mit einem
+  privilegierten Konto:
+     $ @SYS$STARTUP:LAT$STARTUP
+  VMS sagt seine Dienste etwa einmal pro Minute an. Ohne DNETD muss SIDTERM
+  darauf warten, DNETD (ab 0.4) kennt sie schon. Ohne DNETD und ohne
+  sidterm.cfg gehört die Karte dazu: sidterm -i KARTE /LAT DIENST
+  Optionen wie -x, -q und -w gehen auch mit LAT, sie stehen vor /LAT.
+  LAT benutzt die normale Adresse der Karte, deshalb kann es auch über WLAN
+  gehen. Dienste mit Passwort und Drucker kann SIDTERM nicht.
+
 LINUX (vorher einmal: chmod +x sidterm)
   sudo ./sidterm -k
   sudo ./sidterm
@@ -146,7 +165,8 @@ LIZENZ
   GNU General Public License, Version 2 oder neuer, siehe LICENSE.
   Der DECnet-Kern und CTERM (Ordner decnet) stammen von
   Torsten Bülck, https://github.com/torstenbuelck/amiga-decnet, Stand
-  a5dfb0ef13e2, Copyright (C) 2026 Torsten Bülck. Für SIDTERM geändert ist nur cterm.c/.h
-  (Zeilenvorschub vor Eingabeaufforderungen, Zurückholen von Befehlen).
+  a5dfb0ef13e2, Copyright (C) 2026 Torsten Bülck. LAT (Ordner lat)
+  ist ebenfalls von ihm. Für SIDTERM geändert sind cterm.c/.h und lat.c,
+  Einzelheiten stehen am Anfang der Dateien.
   Teile davon beruhen auf dem DECnet-Code von Linux und auf dnprogs von
   Christine Caulfield.

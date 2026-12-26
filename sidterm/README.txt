@@ -1,8 +1,9 @@
-SIDTERM 0.13 - DECnet terminal for Windows and Linux
-====================================================
+SIDTERM 0.14 - DECnet and LAT terminal for Windows and Linux
+============================================================
 
 SIDTERM turns your PC into a DECnet Phase IV end node and logs in to a VAX
-or Alpha running VMS the way SET HOST does (CTERM). Nothing has to be
+or Alpha running VMS the way SET HOST does (CTERM), or by LAT the way a
+terminal server does. Nothing has to be
 installed on the VMS side. Programs on the VAX can play SID sound through
 the speakers of the PC.
 
@@ -38,6 +39,21 @@ WINDOWS 10/11 (64 bit)
      CARD is the number shown by "sidterm -k". If the PC reaches the LAN of
      the VAX through a VPN bridge, take the card of the VPN (often "TAP...").
 
+LAT (0.14 or later)
+     sidterm /LAT SERVICE       log in to a LAT service, often the node name
+     sidterm /LAT               list the services
+  On Linux and in scripts -l does the same as /LAT. LAT needs no DECnet
+  address and no DECnet on the VAX, but LAT must be running there, and it
+  only works within one Ethernet (or VPN bridge). To start it on VMS, from a
+  privileged account:
+     $ @SYS$STARTUP:LAT$STARTUP
+  VMS announces its services about once a minute. Without DNETD, SIDTERM has
+  to wait for that; DNETD (0.4 or later) knows them already. Without DNETD
+  give the card if there is no sidterm.cfg: sidterm -i CARD /LAT SERVICE
+  Options such as -x, -q and -w work with LAT, too; they go before /LAT.
+  SIDTERM sends LAT with the normal address of the card, so WLAN may work.
+  Services with a password and connections to printers are not supported.
+
 LINUX (once: chmod +x sidterm)
   sudo ./sidterm -k
   sudo ./sidterm
@@ -57,6 +73,7 @@ THE FIRST RUN ASKS
 OPTIONS
   sidterm                  connect to the first node in sidterm.cfg
   sidterm NAME             or AREA.NODE: connect to this node
+  sidterm /LAT [SERVICE]   connect by LAT, or list the services (also -l)
   sidterm -e               set up again
   sidterm -k               list the network cards
   sidterm -s [SECONDS]     listen for DECnet nodes, sends nothing
@@ -121,6 +138,7 @@ NETWORK
   WLAN cards and access points usually drop packets with a foreign sender,
   so use a cable. DECnet is not IP: routers, NAT and VPNs that carry only IP
   do not pass it on. A VPN bridge on Ethernet level (TAP) does.
+  LAT packets carry the normal address of the card.
   Every DECnet address can run only once, and so can SIDTERM with the same
   address.
 
@@ -133,6 +151,7 @@ LICENSE
   SIDTERM on, pass the sources on as well.
   The DECnet core and CTERM (folder decnet) are by Torsten Bülck,
   https://github.com/torstenbuelck/amiga-decnet, commit a5dfb0ef13e2,
-  Copyright (C) 2026 Torsten Bülck. For SIDTERM only cterm.c/.h were changed,
-  see the comment at the top of cterm.c. Parts are based on the DECnet code
+  Copyright (C) 2026 Torsten Bülck, and so is LAT (folder lat). For SIDTERM
+  cterm.c/.h and lat.c were changed, see the comments at the top of cterm.c
+  and lat.c. Parts are based on the DECnet code
   of Linux and on dnprogs by Christine Caulfield.

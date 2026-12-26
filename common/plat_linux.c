@@ -24,7 +24,7 @@
 #include "ipc.h"
 #include "plat.h"
 
-static int sock = -1, ifindex, raw, utf8, in_eof;
+static int sock = -1, ifindex, protocols, raw, utf8, in_eof;
 static struct termios saved;
 static volatile sig_atomic_t stop;
 
@@ -59,7 +59,23 @@ int eth_list(struct plat_if *list, int max)
 	return n;
 }
 
-int eth_open(const char *name)
+int eth_mac(const char *name, unsigned char *mac)
+{
+	struct ifreq r;
+	int s = socket(AF_INET, SOCK_DGRAM, 0), bad;
+
+	memset(&r, 0, sizeof r);
+	snprintf(r.ifr_name, sizeof r.ifr_name, "%s", name);
+	bad = s < 0 || ioctl(s, SIOCGIFHWADDR, &r) < 0;
+	if (s >= 0)
+		close(s);
+	if (bad)
+		return -1;
+	memcpy(mac, r.ifr_hwaddr.sa_data, 6);
+	return 0;
+}
+
+int eth_open(const char *name, int protos)
 {
 	struct sockaddr_ll sa;
 	struct packet_mreq mr;
@@ -69,6 +85,7 @@ int eth_open(const char *name)
 		say("There is no network card %s.\n", name);
 		return -1;
 	}
+	protocols = protos;
 	/* ETH_P_ALL: auf einem Bridge-Port saehe ein Socket nur fuer 0x6003
 	   nichts, weil die Bridge die Rahmen vorher nimmt */
 	sock = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
@@ -119,7 +136,9 @@ int eth_recv(unsigned char *frame, unsigned max)
 			return errno == EAGAIN || errno == EINTR ? 0 : -1;
 		if (from.sll_pkttype == PACKET_OUTGOING)
 			continue;
-		if (n > 14 && frame[12] == 0x60 && frame[13] == 0x03)
+		if (n > 14 && frame[12] == 0x60 &&
+		    ((frame[13] == 0x03 && (protocols & ETH_DECNET)) ||
+		     (frame[13] == 0x04 && (protocols & ETH_LAT))))
 			return (int)n;
 	}
 }

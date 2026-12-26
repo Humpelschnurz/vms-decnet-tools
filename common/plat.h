@@ -17,7 +17,10 @@ struct plat_if {
 
 /* Ethernet. Fehlermeldungen gehen mit say an den Benutzer. */
 int  eth_list(struct plat_if *list, int max);          /* Anzahl, <0 Fehler */
-int  eth_open(const char *name);                       /* 0 = gut */
+#define ETH_DECNET 1                    /* Ethertype 0x6003 */
+#define ETH_LAT    2                    /* Ethertype 0x6004 */
+int  eth_open(const char *name, int protos);           /* 0 = gut */
+int  eth_mac(const char *name, unsigned char *mac);    /* Adresse der Karte, 0 = gut */
 int  eth_send(const unsigned char *frame, unsigned len);   /* 0 = gut */
 /* naechster Rahmen: Laenge, 0 = keiner da, <0 = Karte weg */
 int  eth_recv(unsigned char *frame, unsigned max);

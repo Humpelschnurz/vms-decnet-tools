@@ -1,4 +1,4 @@
-DNETD 0.3 und NCP 0.1 - residentes DECnet für Windows und Linux
+DNETD 0.4 und NCP 0.2 - residentes DECnet für Windows und Linux
 ==============================================================
 
 DNETD läuft im Hintergrund und macht diesen Rechner zu einem DECnet-Phase-IV-
@@ -6,6 +6,9 @@ Endknoten mit einer festen Adresse. SIDTERM (ab 0.12) und DNCOPY (ab 0.4)
 benutzen ihn gemeinsam: beliebige Kombinationen gleichzeitig, bis zu 16
 Verbindungen, alle über diese eine Adresse. NCP richtet DNETD ein und
 verwaltet die Knoten.
+
+Ab 0.4 trägt DNETD auch die LAT-Sitzungen von SIDTERM (ab 0.14), ebenfalls bis
+zu 16. LAT benutzt die normale Adresse der Karte, nicht die DECnet-Adresse.
 
 Ohne DNETD arbeiten SIDTERM und DNCOPY wie bisher, jedes mit eigener Adresse.
 
@@ -42,6 +45,7 @@ NCP
   SHOW NODE MEINE           ein Knoten, Name oder Adresse
   SHOW EXECUTOR             dieser Rechner
   SHOW KNOWN LINKS          Verbindungen der Programme
+  SHOW KNOWN SERVICES       LAT-Dienste, die auf diesem Ethernet angesagt sind
   SHOW KNOWN LINES          Netzwerkkarten
   SET NODE 1.1 NAME MEINE   eintragen oder umbenennen
   CLEAR NODE MEINE          austragen

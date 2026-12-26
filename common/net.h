@@ -30,6 +30,18 @@ int  net_send(struct dn_link *l, const dn_u8 *buf, unsigned len);
 int  net_disconnect(struct dn_link *l, dn_u16 reason);
 unsigned net_pending(struct dn_link *l);
 
+/* LAT: statt net_start und net_connect. Danach gehen net_send (hoechstens
+   NET_LATCHUNK Byte, und erst wenn net_pending 0 ist), net_disconnect usw. wie
+   bei DECnet, die Gruende stehen in lat/lat.h. LAT hat keine Adressen, der PC
+   sendet mit der Adresse seiner Karte. */
+#define NET_LATCHUNK 200
+#define NET_LATWAIT  70000UL            /* so lange kann eine Ansage ausbleiben, ms */
+int  net_lat_start(const char *iface);
+struct dn_link *net_lat_connect(const char *service, struct dn_object *handler);
+/* bekannter Dienst Nummer i als Zeile, 0 = keiner mehr */
+int  net_lat_line(int i, char *buf, unsigned size);
+void net_lat_name(char *buf, const unsigned char *mac);         /* 17 Byte */
+
 /* NCP: Befehl oder Knotenliste (type aus ipc.h) an DNETD, Antwort Zeile fuer
    Zeile an line. Liefert den Rueckgabewert, <0 = DNETD ist weg. */
 int  net_admin(int type, const char *text, unsigned len, void (*line)(const char *s));

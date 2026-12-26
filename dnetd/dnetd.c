@@ -18,6 +18,7 @@
 #endif
 
 #include "net.h"
+#include "lat/lat.h"
 #include "plat.h"
 #include "dnetd.h"
 
@@ -28,10 +29,12 @@
 
 struct client *clients;
 struct adjacent adj[MAXADJ];
-int nadj, card_ok;
+int nadj, card_ok, lat_ok;
 unsigned long frames_in, frames_out;
 
-static unsigned char mymac[6];
+static unsigned char mymac[6];          /* DECnet */
+static unsigned char cardmac[6];        /* LAT */
+static unsigned long lat_since, lat_last;
 static int running;                     /* dn_init ist gelaufen */
 static unsigned long last_tick, last_try;
 static int told;                        /* Fehler der Karte steht schon im Protokoll */
@@ -62,23 +65,29 @@ void say(const char *fmt, ...)
 
 /* ---- Netzwerkkarte ----------------------------------------------------------- */
 
-static void send_frame(void *ctx, const dn_u8 *dst, const dn_u8 *payload, unsigned len)
+static void send_type(int type, const unsigned char *from, const dn_u8 *dst,
+                      const dn_u8 *payload, unsigned len)
 {
 	unsigned char f[ETH_MAXFRAME];
 	unsigned n = 14 + len;
 
-	(void)ctx;
 	if (!card_ok || n > sizeof f)
 		return;
 	memcpy(f, dst, 6);
-	memcpy(f + 6, mymac, 6);
-	f[12] = DN_ETHERTYPE >> 8;
-	f[13] = DN_ETHERTYPE & 0xff;
+	memcpy(f + 6, from, 6);
+	f[12] = (unsigned char)(type >> 8);
+	f[13] = (unsigned char)type;
 	memcpy(f + 14, payload, len);
 	while (n < 60)
 		f[n++] = 0;
-	if (!eth_send(f, n))
+	if (!eth_send(f, n) && type == DN_ETHERTYPE)
 		frames_out++;
+}
+
+static void send_frame(void *ctx, const dn_u8 *dst, const dn_u8 *payload, unsigned len)
+{
+	(void)ctx;
+	send_type(DN_ETHERTYPE, mymac, dst, payload, len);
 }
 
 static void *xalloc(void *ctx, unsigned n) { (void)ctx; return malloc(n); }
@@ -89,6 +98,8 @@ static void core_log(void *ctx, int level, const char *msg)
 	(void)level;
 	say("%s\n", msg);
 }
+
+static void lat_begin(void);
 
 /* die Sperren bleiben bis zum Ende, auch wenn die Adresse wechselt */
 static int lock_addr(dn_u16 addr)
@@ -117,12 +128,14 @@ static void card_open(void)
 	quiet = told;
 	if (lock_addr(cfg.addr))
 		say("A program on this PC uses %s itself. Please close it.\n", dn_ntoa(cfg.addr));
-	else if (!eth_open(cfg.iface))
+	else if (!eth_open(cfg.iface, ETH_DECNET | ETH_LAT))
 		card_ok = 1;
 	quiet = 0;
 	told = !card_ok;
 	if (card_ok)
 		say("Line is on, DECnet address %s\n", dn_ntoa(cfg.addr));
+	if (card_ok)
+		lat_begin();
 }
 
 void net_restart(void)
@@ -131,6 +144,9 @@ void net_restart(void)
 
 	if (running)
 		dn_shutdown();
+	if (lat_ok)
+		lat_shutdown();
+	lat_ok = 0;
 	if (card_ok)
 		eth_close();
 	running = card_ok = told = nadj = 0;
@@ -227,6 +243,11 @@ static void net_poll(void)
 		return;
 	/* hoechstens so viele am Stueck, damit die Programme drankommen */
 	for (i = 0; card_ok && i < 200 && (n = eth_recv(f, sizeof f)) > 0; i++) {
+		if (f[13] == (LAT_ETHERTYPE & 0xff)) {
+			if (lat_ok && ((f[0] & 1) || !memcmp(f, cardmac, 6)))
+				lat_input(f + 6, f, f + 14, (unsigned)n - 14);
+			continue;
+		}
 		if (!memcmp(f + 6, mymac, 6))
 			continue;
 		hear(f, (unsigned)n);
@@ -250,6 +271,119 @@ static void net_poll(void)
 	}
 }
 
+/* ---- LAT ------------------------------------------------------------------------ */
+
+static void tell_gone(struct client *c, dn_u16 reason);
+
+static void lat_frame(void *ctx, const unsigned char *dst, const unsigned char *payload,
+                      unsigned len)
+{
+	(void)ctx;
+	send_type(LAT_ETHERTYPE, cardmac, dst, payload, len);
+}
+
+static struct client *lat_client(int sid)
+{
+	struct client *c;
+
+	for (c = clients; c && c->lat != sid + 1; c = c->next)
+		;
+	return c;
+}
+
+static void lat_data(void *ctx, int sid, const unsigned char *buf, unsigned len)
+{
+	struct client *c = lat_client(sid);
+
+	(void)ctx;
+	if (c)
+		ipc_put(c->ipc, IPC_DATA, buf, len);
+}
+
+static void lat_event(void *ctx, int sid, int ev, int reason)
+{
+	struct client *c = lat_client(sid);
+
+	(void)ctx;
+	if (!c)
+		return;
+	if (ev == LAT_EV_DOWN) {
+		tell_gone(c, (dn_u16)reason);
+	} else {
+		c->up = 1;
+		ipc_put(c->ipc, IPC_CONNECTED, NULL, 0);
+	}
+}
+
+static void lat_log(void *ctx, const char *msg)
+{
+	(void)ctx;
+	say("LAT: %s\n", msg);
+}
+
+/* nach dem Oeffnen der Karte; war sie nur kurz weg, geht alles weiter */
+static void lat_begin(void)
+{
+	struct node *own = node_by_addr(cfg.addr);
+	unsigned char mac[6];
+	struct lat_env env;
+
+	if (eth_mac(cfg.iface, mac)) {
+		say("No LAT, the address of the network card cannot be read.\n");
+		return;
+	}
+	if (lat_ok && !memcmp(mac, cardmac, 6))
+		return;
+	if (lat_ok)
+		lat_shutdown();
+	memcpy(cardmac, mac, 6);
+	memset(&env, 0, sizeof env);
+	env.send_frame = lat_frame;
+	env.data = lat_data;
+	env.event = lat_event;
+	env.log = lat_log;
+	memcpy(env.mac, mac, 6);
+	if (own)
+		snprintf(env.node, sizeof env.node, "%s", own->name);
+	else
+		net_lat_name(env.node, mac);
+	strcpy(env.ident, "DNETD");
+	lat_init(&env, (unsigned)time(NULL) ^ (unsigned)(plat_ms() << 4));
+	lat_ok = 1;
+	lat_since = lat_last = plat_ms();
+}
+
+/* wer auf einen Dienst wartet, bekommt ihn, sobald er angesagt ist */
+static void lat_try(struct client *c)
+{
+	static unsigned count;
+	char port[LAT_NAMELEN + 1];
+	int sid;
+
+	if (!c->service[0] || c->lat)
+		return;
+	if (lat_ok && lat_find_service(c->service)) {
+		snprintf(port, sizeof port, "%.10s_%u", c->program, ++count % 10000);
+		sid = lat_connect(c->service, port);
+		if (sid < 0)
+			tell_gone(c, (dn_u16)-sid);
+		else
+			c->lat = sid + 1;
+	} else if (!lat_ok || plat_ms() - lat_since >= NET_LATWAIT) {
+		tell_gone(c, LAT_R_NOSVC);
+	}
+}
+
+static void lat_poll(void)
+{
+	unsigned long t = plat_ms();
+
+	if (lat_ok && t - lat_last >= 10) {
+		lat_tick((unsigned)(t - lat_last));
+		lat_last = t;
+	}
+}
+
 /* ---- Verbindungen der Programme ------------------------------------------------ */
 
 static void tell_gone(struct client *c, dn_u16 reason)
@@ -259,6 +393,8 @@ static void tell_gone(struct client *c, dn_u16 reason)
 	m[0] = (unsigned char)reason;
 	m[1] = (unsigned char)(reason >> 8);
 	c->link = NULL;
+	c->lat = 0;
+	c->service[0] = 0;
 	c->up = 0;
 	ipc_put(c->ipc, IPC_GONE, m, 2);
 }
@@ -296,7 +432,12 @@ static struct dn_object handler = {
 static void drop_link(struct client *c)
 {
 	struct dn_link *l = c->link;
+	int sid = c->lat - 1;
 
+	c->lat = 0;
+	c->service[0] = 0;
+	if (sid >= 0)
+		lat_disconnect(sid);
 	if (!l)
 		return;
 	c->link = NULL;
@@ -355,6 +496,20 @@ bad:
 	tell_gone(c, 5);
 }
 
+static void do_lat(struct client *c, const unsigned char *p, unsigned len)
+{
+	drop_link(c);
+	c->up = 0;
+	c->taken = c->told_taken = c->told_unacked = 0;
+	if (!len || len > LAT_NAMELEN) {
+		tell_gone(c, LAT_R_NOSVC);
+		return;
+	}
+	memcpy(c->service, p, len);
+	c->service[len] = 0;
+	lat_try(c);
+}
+
 static void do_node(struct client *c, const char *s)
 {
 	unsigned char m[3] = { 0, 0, 0 };
@@ -375,7 +530,7 @@ static void do_node(struct client *c, const char *s)
 static int serve(struct client *c)
 {
 	unsigned char *p, m[8];
-	unsigned long unacked;
+	unsigned long unacked = 0;
 	unsigned len;
 	int type, r;
 	char *s;
@@ -395,7 +550,8 @@ static int serve(struct client *c)
 			m[0] = (unsigned char)cfg.addr;
 			m[1] = (unsigned char)(cfg.addr >> 8);
 			m[2] = running && card_ok;
-			ipc_put(c->ipc, IPC_WELCOME, m, 3);
+			m[3] = m[2] && lat_ok;
+			ipc_put(c->ipc, IPC_WELCOME, m, 4);
 			continue;
 		}
 		switch (type) {
@@ -407,9 +563,15 @@ static int serve(struct client *c)
 			c->taken++;
 			if (c->link)
 				dn_send(c->link, p, len);
+			/* net_send schickt nie mehr, als in den Puffer passt */
+			else if (c->lat && lat_write(c->lat - 1, p, len) != (int)len)
+				return -1;
+			break;
+		case IPC_LAT:
+			do_lat(c, p, len);
 			break;
 		case IPC_DISCONNECT:
-			if (c->link) {
+			if (c->link || c->service[0]) {
 				drop_link(c);
 				tell_gone(c, 0);
 			}
@@ -432,8 +594,9 @@ static int serve(struct client *c)
 			break;
 		}
 	}
-	if (c->link) {
-		unacked = dn_pending(c->link);
+	lat_try(c);
+	if (c->link || c->lat) {
+		unacked = c->link ? dn_pending(c->link) : LAT_TXBUF - lat_room(c->lat - 1);
 		if (c->taken != c->told_taken || unacked != c->told_unacked) {
 			int i;
 
@@ -492,10 +655,13 @@ static int daemon_run(void)
 	while (!plat_stopped() && !service_stop) {
 		plat_wait(card_ok ? 100 : 500);
 		net_poll();
+		lat_poll();
 		serve_all();
 	}
 	if (running)
 		dn_shutdown();
+	if (lat_ok)
+		lat_shutdown();
 	eth_close();
 	say("DNETD stopped\n");
 	return 0;

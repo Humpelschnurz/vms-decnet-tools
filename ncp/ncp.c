@@ -23,7 +23,7 @@
 #include "net.h"
 #include "plat.h"
 
-#define VERSION    "0.1"
+#define VERSION    "0.2"
 #define NML_OBJECT 19
 
 void say(const char *fmt, ...)
@@ -244,6 +244,7 @@ static int help(void)
 	    "  SHOW NODE node                   node is a name or an address like 1.1\n"
 	    "  SHOW EXECUTOR                    this PC\n"
 	    "  SHOW KNOWN LINKS                 connections of the programs\n"
+	    "  SHOW KNOWN SERVICES              LAT services announced on this Ethernet\n"
 	    "  SHOW KNOWN LINES                 network cards with their numbers\n\n"
 	    "  SET NODE address NAME name       add or rename a node\n"
 	    "  CLEAR NODE node                  remove it\n"

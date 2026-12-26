@@ -25,8 +25,11 @@ enum {
 	IPC_NODE,               /* Name oder BEREICH.KNOTEN */
 	IPC_COMMAND,            /* NCP-Befehl */
 	IPC_NODES,              /* Zeilen "ADRESSE NAME" fuer die Datenbank */
+	IPC_LAT,                /* Name eines LAT-Dienstes; weiter wie nach IPC_CONNECT, der
+	                           Grund in IPC_GONE steht in lat.h */
 	/* DNETD an Programm */
-	IPC_WELCOME = 64,       /* eigene Adresse 2 (0 = nicht eingerichtet), Netz bereit 1 */
+	IPC_WELCOME = 64,       /* eigene Adresse 2 (0 = nicht eingerichtet), Netz bereit 1,
+	                           LAT bereit 1 (fehlt bis DNETD 0.3) */
 	IPC_CONNECTED,          /* Daten */
 	IPC_DATA,               /* eine NSP-Nachricht */
 	IPC_GONE,               /* Grund 2 */

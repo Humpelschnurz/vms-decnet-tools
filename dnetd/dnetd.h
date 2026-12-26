@@ -9,7 +9,7 @@
 #include "ipc.h"
 #include "decnet/dn.h"
 
-#define VERSION "0.3"
+#define VERSION "0.4"
 
 /* ein Programm, das DNETD benutzt */
 struct client {
@@ -18,6 +18,8 @@ struct client {
 	char program[17];
 	int hello;                      /* hat sich gemeldet */
 	struct dn_link *link;
+	int lat;                        /* LAT-Sitzung + 1, 0 = keine */
+	char service[17];               /* ihr Dienst; ohne lat: wartet auf die Ansage */
 	dn_u16 node;
 	char object[20];
 	int up;
@@ -38,7 +40,7 @@ struct adjacent {
 extern struct client *clients;
 extern struct adjacent adj[];
 extern int nadj;
-extern int card_ok;
+extern int card_ok, lat_ok;
 extern unsigned long frames_in, frames_out;
 
 /* Einstellungen und Knoten, stehen in cfgname */

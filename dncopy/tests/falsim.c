@@ -274,7 +274,7 @@ int main(int argc, char **argv)
 	f = mk("PROG.C", 5, 2, 0, 0); rec(f, "a\nb\n", 4);
 	for (i = 0; i < 1300; i++) big[i] = (unsigned char)(i * 7);
 	f = mk("IMG.EXE", 1, 0, 0, 512); rec(f, big, 1300);
-	if (eth_open(argv[1])) return 1;
+	if (eth_open(argv[1], ETH_DECNET)) return 1;
 	dn_init(&e, 1 << 10 | 1);
 	dn_node_mac(mac, 1 << 10 | 1);
 	dn_register_object(&o);
