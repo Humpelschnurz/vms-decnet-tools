@@ -141,7 +141,7 @@ static int save_cfg(void)
 	f = fopen(tmp, "w");
 	if (!f)
 		return -1;
-	fprintf(f, "# DNETD, wird von NCP geschrieben\n");
+	fprintf(f, "# DNETD, written by NCP\n");
 	if (cfg.iface[0])
 		fprintf(f, "karte %s\n", cfg.iface);
 	if (cfg.addr)
@@ -265,6 +265,11 @@ static void node_line(dn_u16 a)
 	    next && next != cfg.addr ? dn_ntoa(next) : "");
 }
 
+static int by_addr(const void *a, const void *b)
+{
+	return ((const struct adjacent *)a)->addr - ((const struct adjacent *)b)->addr;
+}
+
 static void show_nodes(int active)
 {
 	int i, n = 0;
@@ -280,6 +285,7 @@ static void show_nodes(int active)
 		node_line(a);
 		n++;
 	}
+	qsort(adj, (size_t)nadj, sizeof adj[0], by_addr);
 	/* wer zu hoeren ist, aber keinen Namen hat */
 	for (i = 0; i < nadj; i++)
 		if (!node_by_addr(adj[i].addr)) {
@@ -288,11 +294,6 @@ static void show_nodes(int active)
 		}
 	out("%s", "");
 	out("%d node%s", n, n == 1 ? "" : "s");
-}
-
-static int by_addr(const void *a, const void *b)
-{
-	return ((const struct adjacent *)a)->addr - ((const struct adjacent *)b)->addr;
 }
 
 static const char *type_text(int type)

@@ -66,14 +66,14 @@ int eth_open(const char *name)
 
 	ifindex = (int)if_nametoindex(name);
 	if (!ifindex) {
-		say("Netzwerkkarte %s gibt es nicht.\n", name);
+		say(TR("Netzwerkkarte %s gibt es nicht.\n", "There is no network card %s.\n"), name);
 		return -1;
 	}
 	/* ETH_P_ALL: auf einem Bridge-Port saehe ein Socket nur fuer 0x6003
 	   nichts, weil die Bridge die Rahmen vorher nimmt */
 	sock = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
 	if (sock < 0) {
-		say("%s: %s\n", "Zugriff auf die Netzwerkkarte (sudo oder setcap nötig)", strerror(errno));
+		say("%s: %s\n", TR("Zugriff auf die Netzwerkkarte (sudo oder setcap nötig)", "Access to the network card (needs sudo or setcap)"), strerror(errno));
 		return -1;
 	}
 	memset(&sa, 0, sizeof sa);
@@ -90,7 +90,7 @@ int eth_open(const char *name)
 	mr.mr_ifindex = ifindex;
 	mr.mr_type = PACKET_MR_PROMISC;
 	if (setsockopt(sock, SOL_PACKET, PACKET_ADD_MEMBERSHIP, &mr, sizeof mr) < 0)
-		say("%s: %s\n", "Promiscuous-Modus", strerror(errno));
+		say("%s: %s\n", TR("Promiscuous-Modus", "Promiscuous mode"), strerror(errno));
 	return 0;
 }
 

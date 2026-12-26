@@ -36,6 +36,7 @@ static int running;                     /* dn_init ist gelaufen */
 static unsigned long last_tick, last_try;
 static int told;                        /* Fehler der Karte steht schon im Protokoll */
 static int quiet;
+const int english = 1;
 static FILE *logfile;                   /* NULL = Bildschirm */
 static volatile int service_stop;
 
@@ -116,13 +117,13 @@ static void card_open(void)
 		return;
 	quiet = told;
 	if (lock_addr(cfg.addr))
-		say("Ein Programm auf diesem PC benutzt %s selbst. Bitte beenden.\n", dn_ntoa(cfg.addr));
+		say("A program on this PC uses %s itself. Please close it.\n", dn_ntoa(cfg.addr));
 	else if (!eth_open(cfg.iface))
 		card_ok = 1;
 	quiet = 0;
 	told = !card_ok;
 	if (card_ok)
-		say("Karte offen, DECnet-Adresse %s\n", dn_ntoa(cfg.addr));
+		say("Line is on, DECnet address %s\n", dn_ntoa(cfg.addr));
 }
 
 void net_restart(void)
@@ -236,7 +237,7 @@ static void net_poll(void)
 		dn_input(f + 6, f, f + 14, (unsigned)n - 14);
 	}
 	if (n < 0) {
-		say("Die Netzwerkkarte antwortet nicht mehr.\n");
+		say("The network card has stopped responding.\n");
 		eth_close();
 		card_ok = 0;
 		last_try = t;
@@ -484,11 +485,11 @@ static int daemon_run(void)
 	}
 	if (ipc_listen())
 		return 1;
-	say("DNETD " VERSION " läuft, Einstellungen in %s\n", cfgname);
+	say("DNETD " VERSION " running, settings in %s\n", cfgname);
 	net_restart();
 	if (!cfg.addr || !cfg.iface[0])
-		say("Noch nicht eingerichtet. Mit NCP: SHOW KNOWN LINES, SET LINE n,\n"
-		    "SET EXECUTOR ADDRESS b.k\n");
+		say("Not configured yet. In NCP: SHOW KNOWN LINES, SET LINE number,\n"
+		    "SET EXECUTOR ADDRESS area.node\n");
 	while (!plat_stopped() && !service_stop) {
 		plat_wait(card_ok ? 100 : 500);
 		net_poll();
@@ -497,7 +498,7 @@ static int daemon_run(void)
 	if (running)
 		dn_shutdown();
 	eth_close();
-	say("DNETD beendet\n");
+	say("DNETD stopped\n");
 	return 0;
 }
 
@@ -553,9 +554,9 @@ static int win_error(const char *what)
 	DWORD e = GetLastError();
 
 	if (e == ERROR_ACCESS_DENIED)
-		say("%s: Das geht nur in einer Eingabeaufforderung als Administrator.\n", what);
+		say("%s: Access denied. Please use a command prompt opened as administrator.\n", what);
 	else
-		say("%s: Windows-Fehler %lu\n", what, e);
+		say("%s: Windows error %lu\n", what, e);
 	return 1;
 }
 
@@ -581,15 +582,15 @@ static int service_install(int remove)
 	int i, rc = 1;
 
 	if (!m)
-		return win_error("Dienst");
+		return win_error("Service");
 	h = OpenServiceA(m, SVCNAME, SERVICE_ALL_ACCESS);
 	if (h)
 		stop_service(h);
 	if (remove) {
 		if (!h || !DeleteService(h))
-			rc = win_error("Dienst entfernen");
+			rc = win_error("Removing the service");
 		else {
-			say("Der Dienst DNETD ist entfernt.\n");
+			say("The DNETD service has been removed.\n");
 			rc = 0;
 		}
 		goto done;
@@ -611,24 +612,24 @@ static int service_install(int remove)
 		                   SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
 		                   cmd, NULL, NULL, NULL, NULL, NULL);
 	if (!h) {
-		win_error("Dienst anlegen");
+		win_error("Creating the service");
 		goto done;
 	}
 	/* braucht der erste Start lange (Virenscanner), meldet Windows schon einen
 	   Fehler, obwohl der Dienst noch kommt */
 	if (!StartServiceA(h, 0, NULL) && GetLastError() != ERROR_SERVICE_REQUEST_TIMEOUT) {
-		win_error("Dienst starten");
+		win_error("Starting the service");
 		goto done;
 	}
 	for (i = 0; !(c = ipc_connect()); i++) {
 		if (i == 100) {
-			say("Der Dienst startet nicht. Näheres steht in ProgramData\\DNETD\\dnetd.log.\n");
+			say("The service does not start. See the log, ProgramData\\DNETD\\dnetd.log.\n");
 			goto done;
 		}
 		Sleep(100);
 	}
 	ipc_close(c);
-	say("Der Dienst DNETD läuft und startet künftig mit Windows.\n");
+	say("The DNETD service is running and will start with Windows.\n");
 	rc = 0;
 done:
 	if (h)
@@ -702,11 +703,11 @@ static int service_install(int remove)
 	FILE *f;
 
 	if (geteuid()) {
-		say("Das geht nur mit sudo.\n");
+		say("This needs sudo.\n");
 		return 1;
 	}
 	if (access("/run/systemd/system", F_OK)) {
-		say("Hier läuft kein systemd. Bitte dnetd selbst beim Systemstart aufrufen.\n");
+		say("systemd is not running here. Please start dnetd at boot yourself.\n");
 		return 1;
 	}
 	if (remove) {
@@ -714,7 +715,7 @@ static int service_install(int remove)
 			return 1;
 		unlink(UNIT);
 		unlink(PROG);
-		say("Der Dienst dnetd ist entfernt.\n");
+		say("The dnetd service has been removed.\n");
 		return system("systemctl daemon-reload") != 0;
 	}
 	k = readlink("/proc/self/exe", self, sizeof self - 1);
@@ -734,7 +735,7 @@ static int service_install(int remove)
 	fclose(f);
 	if (system("systemctl daemon-reload && systemctl enable dnetd && systemctl restart dnetd"))
 		return 1;
-	say("Der Dienst dnetd läuft und startet künftig mit dem Rechner.\n");
+	say("The dnetd service is running and will start at boot.\n");
 	return 0;
 }
 #endif
@@ -752,12 +753,12 @@ int main(int argc, char **argv)
 			con_init();
 			if (!strcmp(argv[i], "-install") || !strcmp(argv[i], "-remove"))
 				return service_install(argv[i][1] == 'r');
-			say("DNETD " VERSION ", residentes DECnet\n\n"
-			    "  dnetd -install    als Dienst einrichten und starten (Administrator, sudo)\n"
-			    "  dnetd -remove     Dienst wieder entfernen\n"
-			    "  dnetd             zum Ausprobieren in diesem Fenster, Ende mit Strg-C\n"
-			    "  dnetd -c DATEI    mit anderen Einstellungen\n\n"
-			    "Eingerichtet wird DNETD mit NCP.\n");
+			say("DNETD " VERSION ", resident DECnet\n\n"
+			    "  dnetd -install    install and start as a service (administrator, sudo)\n"
+			    "  dnetd -remove     remove the service\n"
+			    "  dnetd             try it in this window, stop with Ctrl-C\n"
+			    "  dnetd -c FILE     use another settings file\n\n"
+			    "DNETD is configured with NCP.\n");
 			return 2;
 		}
 	}

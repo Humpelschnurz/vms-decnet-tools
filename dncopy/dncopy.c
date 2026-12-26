@@ -46,6 +46,7 @@ static struct {
 static char cfgname[600] = CFGFILE;
 static char password[40];
 static int force, mode;                 /* -f; 't', 'b' oder 0 = selbst erkennen */
+const int english = 0;
 static FILE *logfile;
 static int service;                     /* DNETD laeuft */
 

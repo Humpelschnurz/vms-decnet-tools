@@ -37,6 +37,7 @@ static struct {
 	int nhosts;
 } cfg;
 
+const int english = 0;
 static FILE *logfile;
 static int service;                     /* DNETD laeuft, die Karte bleibt ihm */
 

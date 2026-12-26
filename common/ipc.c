@@ -209,7 +209,7 @@ int ipc_listen(void)
 
 	if (c) {
 		ipc_close(c);
-		say("DNETD läuft schon.\n");
+		say("DNETD is already running.\n");
 		return -1;
 	}
 	if (start())
@@ -219,7 +219,7 @@ int ipc_listen(void)
 	lsock = socket(AF_INET, SOCK_STREAM, 0);
 	setsockopt(lsock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char *)&on, sizeof on);
 	if (bind(lsock, (struct sockaddr *)&sa, sizeof sa) || listen(lsock, 16)) {
-		say("Port %d auf 127.0.0.1 ist nicht frei (%d).\n", IPC_PORT, WSAGetLastError());
+		say("Port %d on 127.0.0.1 is not free (%d).\n", IPC_PORT, WSAGetLastError());
 #else
 	lsock = socket(AF_UNIX, SOCK_STREAM, 0);
 	unlink(sa.sun_path);

@@ -26,6 +26,8 @@
 #define VERSION    "0.1"
 #define NML_OBJECT 19
 
+const int english = 1;
+
 void say(const char *fmt, ...)
 {
 	char buf[2048];
