@@ -1,4 +1,4 @@
-SIDTERM 0.10 - DECnet-Terminal für Windows und Linux
+SIDTERM 0.13 - DECnet-Terminal für Windows und Linux
 ===================================================
 
 SIDTERM macht den PC zu einem DECnet-Phase-IV-Endknoten und meldet sich wie
@@ -12,6 +12,14 @@ ADRESSEN
   Bereich der VAX. Bitte vorher den fragen, der die Adressen im Netz vergibt:
   Eine doppelte Adresse trennt Verbindungen und stört den anderen Rechner.
   Unten stehen dafür die Platzhalter PC-ADRESSE und VAX-ADRESSE.
+
+NEU IN 0.13
+  Alle Meldungen des Programms sind jetzt englisch.
+
+NEU IN 0.12
+  Läuft der Dienst DNETD, benutzt SIDTERM dessen Adresse und Knotennamen.
+  Dann gehen mehrere SIDTERM und DNCOPY zugleich, und eine Einrichtung ist
+  nicht nötig. Mit -a oder -i arbeitet SIDTERM ohne DNETD.
 
 NEU IN 0.10
   Englische Anleitung README.TXT. Das Programm ist sonst wie 0.9.
@@ -129,6 +137,7 @@ NETZWERK
   VPN-Verbindungen, die nur IP befördern, leiten es nicht weiter. Eine
   VPN-Bridge auf Ethernet-Ebene (TAP) schon.
   Jede DECnet-Adresse darf nur einmal laufen, auch SIDTERM selbst.
+  Mehrere Sitzungen zugleich gehen über den Dienst DNETD.
 
 BAUEN
   Im obersten Ordner der Quellen: "make" für Linux, "make win" für Windows (mingw-w64).

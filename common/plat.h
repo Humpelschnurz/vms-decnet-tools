@@ -1,5 +1,5 @@
 /*
- * plat.h - was SIDTERM und DNCOPY vom Betriebssystem brauchen: Ethernet, Tastatur,
+ * plat.h - was die Programme vom Betriebssystem brauchen: Ethernet, Tastatur,
  * Bildschirm, Uhr. plat_linux.c und plat_win.c erfuellen es.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -39,9 +39,9 @@ void con_write(const char *buf, long n);
 int  con_utf8(void);
 void con_pause(void);                   /* Fenster nach Fehler offen halten */
 
-/* 0, wenn name auf diesem Rechner noch keinem anderen SIDTERM gehoert */
+/* 0, wenn name auf diesem Rechner noch keinem anderen Programm gehoert */
 int  plat_lock(const char *name);
-/* wartet auf Rahmen oder Taste, hoechstens ms */
+/* wartet auf Rahmen, Taste oder Nachricht (ipc.h), hoechstens ms */
 void plat_wait(int ms);
 unsigned long plat_ms(void);
 int  plat_stopped(void);

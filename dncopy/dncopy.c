@@ -1,5 +1,5 @@
 /*
- * dncopy.c - kopiert Dateien per DECnet zwischen diesem Rechner und einer
+ * dncopy.c - copies files over DECnet zwischen diesem Rechner und einer
  * VAX, wie COPY auf VMS. Drueben arbeitet FAL (Objekt 17).
  *
  * DECnet-Kern und DAP: Torsten Buelck, siehe decnet/. Netzteil und
@@ -24,11 +24,11 @@ int _dowildcard = -1;                   /* *.BAS wie in jeder Unix-Shell */
 #include <termios.h>
 #endif
 
+#include "net.h"
 #include "plat.h"
-#include "decnet/dn.h"
 #include "decnet/dap.h"
 
-#define VERSION  "0.3"
+#define VERSION  "0.5"
 #define CFGFILE  "dncopy.cfg"
 #define MAXHOSTS 32
 #define RECSIZE  512                    /* Saetze binaerer Dateien */
@@ -47,9 +47,7 @@ static char cfgname[600] = CFGFILE;
 static char password[40];
 static int force, mode;                 /* -f; 't', 'b' oder 0 = selbst erkennen */
 static FILE *logfile;
-static unsigned char mymac[6];
-static unsigned long last_tick;
-static int dead;
+static int service;                     /* DNETD laeuft */
 
 void say(const char *fmt, ...)
 {
@@ -71,81 +69,7 @@ static void note(const char *msg)
 	fflush(logfile);
 }
 
-/* ---- Netz ------------------------------------------------------------------ */
-
-static void send_frame(void *ctx, const dn_u8 *dst, const dn_u8 *payload, unsigned len)
-{
-	unsigned char f[ETH_MAXFRAME];
-	unsigned n = 14 + len;
-
-	(void)ctx;
-	if (n > sizeof f)
-		return;
-	memcpy(f, dst, 6);
-	memcpy(f + 6, mymac, 6);
-	f[12] = DN_ETHERTYPE >> 8;
-	f[13] = DN_ETHERTYPE & 0xff;
-	memcpy(f + 14, payload, len);
-	while (n < 60)
-		f[n++] = 0;
-	if (eth_send(f, n))
-		note("Senden misslungen");
-}
-
-static void *xalloc(void *ctx, unsigned n) { (void)ctx; return malloc(n); }
-static void xfree(void *ctx, void *p) { (void)ctx; free(p); }
-static void core_log(void *ctx, int level, const char *msg) { (void)ctx; (void)level; note(msg); }
 static void dap_log(void *ctx, const char *msg) { (void)ctx; note(msg); }
-
-static void net_pump(int ms)
-{
-	unsigned char f[ETH_MAXFRAME];
-	unsigned long t;
-	int n;
-
-	if (ms)
-		plat_wait(ms);
-	while ((n = eth_recv(f, sizeof f)) > 0) {
-		if (!memcmp(f + 6, mymac, 6) || (memcmp(f, mymac, 6) && !(f[0] & 1)))
-			continue;
-		dn_input(f + 6, f, f + 14, (unsigned)n - 14);
-	}
-	if (n < 0)
-		dead = 1;
-	t = plat_ms();
-	if (t - last_tick >= 100) {
-		dn_tick((unsigned)(t - last_tick));
-		last_tick = t;
-	}
-}
-
-static int net_start(void)
-{
-	struct dn_env env;
-	char name[32];
-
-	/* derselbe Name wie bei SIDTERM: eine Adresse darf nur einmal laufen */
-	snprintf(name, sizeof name, "SIDTERM-%s", dn_ntoa(cfg.addr));
-	if (plat_lock(name)) {
-		say("Die Adresse %s ist auf diesem PC schon in Gebrauch (SIDTERM oder DNCOPY).\n"
-		    "Bitte warten oder mit -a eine andere freie Adresse nehmen.\n", dn_ntoa(cfg.addr));
-		return -1;
-	}
-	if (eth_open(cfg.iface))
-		return -1;
-	dn_node_mac(mymac, cfg.addr);
-	memset(&env, 0, sizeof env);
-	env.send_frame = send_frame;
-	env.alloc = xalloc;
-	env.free = xfree;
-	env.log = core_log;
-	env.loglevel = logfile ? DN_LOG_DEBUG : DN_LOG_ERR;
-	dn_init(&env, cfg.addr);
-	dn_seed_links((dn_u16)(time(NULL) ^ (plat_ms() << 4)));
-	last_tick = plat_ms();
-	dn_tick(0);
-	return 0;
-}
 
 /* ---- Verbindung zu FAL ------------------------------------------------------ */
 
@@ -172,7 +96,7 @@ static void on_data(struct dn_link *l, const dn_u8 *buf, unsigned len)
 
 	(void)l;
 	if (!m) {
-		say("Zu wenig Speicher.\n");
+		say("Out of memory.\n");
 		exit(1);
 	}
 	m->next = NULL;
@@ -200,16 +124,16 @@ static struct dn_object handler = {
 static const char *reason_text(int r)
 {
 	switch (r) {
-	case 1:  return "dort sind keine Verbindungen mehr frei";
-	case 3:  return "der Rechner fährt herunter";
-	case 4:  return "dort gibt es kein FAL (Objekt 17)";
-	case 6:  return "das Objekt ist ausgelastet";
-	case 34: return "Zugriff verweigert, Benutzer oder Passwort stimmen nicht";
-	case 36: return "Konto ungültig";
-	case 38: return "keine Antwort";
-	case 39: return "nicht erreichbar";
-	case 41: return "Verbindung verloren";
-	default: return "abgebrochen";
+	case 1:  return "no free links at the remote node";
+	case 3:  return "the remote node is shutting down";
+	case 4:  return "no FAL there (object 17)";
+	case 6:  return "the object is busy";
+	case 34: return "access denied, wrong user name or password";
+	case 36: return "invalid account";
+	case 38: return "no answer";
+	case 39: return "not reachable";
+	case 41: return "connection lost";
+	default: return "aborted";
 	}
 }
 
@@ -233,7 +157,7 @@ static long link_read(void *ctx, unsigned char *buf, long max, long timeout)
 
 	(void)ctx;
 	while (!ses.head) {
-		if (ses.gone || dead || plat_stopped())
+		if (ses.gone || net_dead || plat_stopped())
 			return -1;
 		if ((long)(plat_ms() - t) >= timeout)
 			return 0;
@@ -249,11 +173,11 @@ static long link_read(void *ctx, unsigned char *buf, long max, long timeout)
 static int link_put(const unsigned char *buf, unsigned n)
 {
 	/* nicht die ganze Datei in die Warteschlange legen */
-	while (ses.link && dn_pending(ses.link) >= 12 && !dead && !plat_stopped())
+	while (ses.link && net_pending(ses.link) >= 12 && !net_dead && !plat_stopped())
 		net_pump(20);
-	if (!ses.link || dead || plat_stopped())
+	if (!ses.link || net_dead || plat_stopped())
 		return -1;
-	return dn_send(ses.link, buf, n);
+	return net_send(ses.link, buf, n);
 }
 
 static int link_flush(void)
@@ -283,8 +207,8 @@ static void link_close(void)
 	struct msg *m;
 
 	if (ses.link) {
-		dn_disconnect(ses.link, 0, NULL, 0);
-		while (!ses.gone && !dead && plat_ms() - t < 1000)
+		net_disconnect(ses.link, 0);
+		while (!ses.gone && !net_dead && plat_ms() - t < 1000)
 			net_pump(20);
 	}
 	while ((m = next_msg()) != NULL)
@@ -307,13 +231,13 @@ static int link_open(dn_u16 node)
 	req.srcname = "DNCOPY";
 	req.user = cfg.user;
 	req.password = password;
-	ses.link = dn_connect(&req, &handler);
-	while (ses.link && !ses.up && !ses.gone && !dead && !plat_stopped() &&
+	ses.link = net_connect(&req, &handler);
+	while (ses.link && !ses.up && !ses.gone && !net_dead && !plat_stopped() &&
 	       plat_ms() - t < 60000)
 		net_pump(20);
 	if (!ses.up || ses.gone) {
 		if (!plat_stopped())
-			say("Keine Verbindung zu %s: %s.\n", dn_ntoa(node),
+			say("No connection to %s: %s.\n", dn_ntoa(node),
 			    reason_text(ses.gone ? ses.reason : 38));
 		link_close();
 		return -1;
@@ -323,7 +247,7 @@ static int link_open(dn_u16 node)
 	ses.dap.log = dap_log;
 	ses.dap.verbose = logfile != NULL;
 	if (dap_config(&ses.dap, 1)) {
-		say("FAL auf %s: %s\n", dn_ntoa(node), ses.dap.error);
+		say("FAL on %s: %s\n", dn_ntoa(node), ses.dap.error);
 		link_close();
 		return -1;
 	}
@@ -338,15 +262,15 @@ static int link_open(dn_u16 node)
 static void dap_failed(const char *what)
 {
 	static const struct { int code; const char *text; } t[] = {
-		{ 0040, "Verzeichnis nicht gefunden" }, { 0062, "Datei nicht gefunden" },
-		{ 0060, "ist gesperrt" }, { 0125, "keine Berechtigung" },
-		{ 0227, "Name für VMS ungültig" }, { 0, NULL }
+		{ 0040, "directory not found" }, { 0062, "file not found" },
+		{ 0060, "is locked" }, { 0125, "no privilege" },
+		{ 0227, "name not valid on VMS" }, { 0, NULL }
 	};
 	const char *text = ses.dap.error;
 	int i, mac = ses.dap.status >> 12 & 15;
 
 	if (plat_stopped())
-		text = "abgebrochen";
+		text = "aborted";
 	else if (ses.gone)
 		text = reason_text(ses.reason);
 	else if (mac >= 4 && mac <= 7)
@@ -354,7 +278,7 @@ static void dap_failed(const char *what)
 			if ((ses.dap.status & 0xfff) == t[i].code)
 				text = t[i].text;
 	if (text == ses.dap.error && ses.dap.status) {
-		text = "die VAX meldet einen Fehler";
+		text = "the VAX reports an error";
 	}
 	if (text != ses.dap.error && ses.dap.status)
 		say("%s: %s (DAP %04x)\n", what, text, ses.dap.status);
@@ -364,25 +288,6 @@ static void dap_failed(const char *what)
 }
 
 /* ---- Einstellungen ----------------------------------------------------------- */
-
-static int parse_addr(const char *s, dn_u16 *out)
-{
-	unsigned a, n;
-	char c;
-
-	if (sscanf(s, "%u.%u%c", &a, &n, &c) != 2 || a < 1 || a > 63 || n < 1 || n > 1023)
-		return -1;
-	*out = (dn_u16)(a << 10 | n);
-	return 0;
-}
-
-static int same_name(const char *a, const char *b)
-{
-	for (; *a && *b; a++, b++)
-		if (toupper((unsigned char)*a) != toupper((unsigned char)*b))
-			return 0;
-	return *a == *b;
-}
 
 /* neben dem Programm, damit es aus jedem Verzeichnis laeuft */
 static void find_cfg(void)
@@ -445,7 +350,7 @@ static int save_cfg(void)
 	int i, bad;
 
 	if (f) {
-		fprintf(f, "# DNCOPY. Weitere Rechner: rechner NAME BEREICH.KNOTEN\n");
+		fprintf(f, "# DNCOPY. More nodes: rechner NAME AREA.NODE\n");
 		fprintf(f, "karte %s\nadresse %s\n", cfg.iface, dn_ntoa(cfg.addr));
 		if (cfg.user[0])
 			fprintf(f, "benutzer %s\n", cfg.user);
@@ -520,7 +425,7 @@ static int read_secret(void)
 	memset(line, 0, sizeof line);
 	fclose(f);
 	if (!password[0])
-		say("In %s steht kein Passwort.\n", cfg.secret);
+		say("There is no password in %s.\n", cfg.secret);
 	return password[0] ? 0 : -1;
 }
 
@@ -530,7 +435,7 @@ static int show_cards(void)
 	int i, n = eth_list(list, PLAT_MAXIF);
 
 	if (n == 0)
-		say("Keine Netzwerkkarte gefunden (fehlen Rechte?).\n");
+		say("No network card found (missing privileges?).\n");
 	for (i = 0; i < n; i++)
 		say("  %2d  %s\n", i + 1, list[i].text);
 	return n;
@@ -549,7 +454,7 @@ static int pick_card(const char *s)
 	}
 	n = eth_list(list, PLAT_MAXIF);
 	if (i < 1 || i > n) {
-		say("Karte %s gibt es nicht.\n", s);
+		say("There is no card %s.\n", s);
 		return -1;
 	}
 	strcpy(cfg.iface, list[i - 1].name);
@@ -561,31 +466,31 @@ static int setup(void)
 	char s[80];
 	struct host *h = &cfg.hosts[0];
 
-	say("DNCOPY einrichten\n\nNetzwerkkarten:\n");
+	say("DNCOPY setup\n\nNetwork cards:\n");
 	if (show_cards() <= 0)
 		return -1;
 	do {
-		if (ask("Nummer der Karte im LAN der VAX: ", s, sizeof s))
+		if (ask("Number of the card in the LAN of the VAX: ", s, sizeof s))
 			return -1;
 	} while (!*s || pick_card(s));
-	say("DNCOPY braucht eine eigene DECnet-Adresse, nicht die von SIDTERM.\n");
+	say("Without the DNETD service DNCOPY needs a DECnet address of its own.\n");
 	do {
-		if (ask("Freie Adresse für DNCOPY (BEREICH.KNOTEN): ", s, sizeof s))
+		if (ask("Free address for DNCOPY (AREA.NODE): ", s, sizeof s))
 			return -1;
 	} while (parse_addr(s, &cfg.addr));
 	do {
-		if (ask("Adresse der VAX (BEREICH.KNOTEN): ", s, sizeof s))
+		if (ask("Address of the VAX (AREA.NODE): ", s, sizeof s))
 			return -1;
 	} while (parse_addr(s, &h->addr) || h->addr == cfg.addr);
 	do {
-		if (ask("Name der VAX: ", s, sizeof s))
+		if (ask("Name of the VAX: ", s, sizeof s))
 			return -1;
 	} while (sscanf(s, "%15s", h->name) != 1);
 	cfg.nhosts = 1;
-	if (ask("Benutzer auf der VAX (leer = jedes Mal fragen): ", cfg.user, sizeof cfg.user) ||
+	if (ask("User name on the VAX (empty = ask every time): ", cfg.user, sizeof cfg.user) ||
 	    save_cfg())
 		return -1;
-	say("Gespeichert in %s.\n", cfgname);
+	say("Saved in %s.\n", cfgname);
 	return 0;
 }
 
@@ -602,15 +507,18 @@ static const char *remote(const char *s, dn_u16 *node)
 	if (p - s < (long)sizeof name) {
 		memcpy(name, s, (size_t)(p - s));
 		name[p - s] = 0;
-		for (i = 0; i < cfg.nhosts; i++)
+		if (service)
+			net_node(name, node, NULL);
+		for (i = 0; i < cfg.nhosts && !*node; i++)
 			if (same_name(name, cfg.hosts[i].name))
 				*node = cfg.hosts[i].addr;
 		if (!*node)
 			parse_addr(name, node);
 	}
 	if (!*node)
-		say("Den Rechner in %s kenne ich nicht. Bekannte stehen in %s,\n"
-		    "eine Adresse wie 1.1:: geht auch.\n", s, cfgname);
+		say("Unknown node in %s. The known ones %s%s,\n"
+		    "an address like 1.1:: works, too.\n", s,
+		    service ? "are shown by ncp SHOW KNOWN NODES" : "are in ", service ? "" : cfgname);
 	return p + 2;
 }
 
@@ -674,13 +582,13 @@ static int directory(dn_u16 node, const char *spec)
 
 	for (e = l.head; e; e = e->next) {
 		if (strcmp(dir, e->d.directory))
-			say("\nVerzeichnis %s%s\n\n", e->d.volume, e->d.directory);
+			say("\nDirectory %s%s\n\n", e->d.volume, e->d.directory);
 		dir = e->d.directory;
 		say("%-32s %9ld  %-5s  %s\n", e->d.name, e->d.bytes,
 		    e->d.rfm >= 0 && e->d.rfm <= 6 ? rfm[e->d.rfm] : "?", e->d.created);
 	}
 	if (!rc)
-		say("\n%d Datei%s\n", l.n, l.n == 1 ? "" : "en");
+		say("\n%d file%s\n", l.n, l.n == 1 ? "" : "s");
 	free_listing(&l);
 	return rc;
 }
@@ -704,9 +612,9 @@ static void prog_step(long done, long total)
 	prog.drawn = t;
 	prog.shown = 1;
 	if (total > 0)
-		say("\r%ld von %ld Byte ", done, total < done ? done : total);
+		say("\r%ld of %ld bytes ", done, total < done ? done : total);
 	else
-		say("\r%ld Byte ", done);
+		say("\r%ld bytes ", done);
 }
 
 static void prog_clear(void)
@@ -721,7 +629,7 @@ static void prog_done(const char *from, const char *to, long bytes, const char *
 	unsigned long t = plat_ms() - prog.start;
 
 	prog_clear();
-	say("%s -> %s: %ld Byte, %s, %lu,%lu s", from, to, bytes, kind, t / 1000, t % 1000 / 100);
+	say("%s -> %s: %ld bytes, %s, %lu.%lu s", from, to, bytes, kind, t / 1000, t % 1000 / 100);
 	if (t >= 100 && bytes >= 10240)
 		say(", %ld KB/s", (long)((double)bytes / 1.024 / (double)t));
 	say("\n");
@@ -746,7 +654,7 @@ static int local_name(char *out, unsigned max, const char *dir, const char *name
 	if (!n || strcspn(name, "/\\:") < n ||
 	    snprintf(out, max, "%s%s%.*s", dir, d && !strchr("/\\:", dir[d - 1]) ? "/" : "",
 	             (int)n, name) >= (int)max) {
-		say("%s: Name hier nicht brauchbar.\n", name);
+		say("%s: name cannot be used here.\n", name);
 		return -1;
 	}
 	return 0;
@@ -764,7 +672,7 @@ static int fetch(dn_u16 node, const struct dap_dirent *e, const char *to)
 
 	snprintf(spec, sizeof spec, "%s%s%s", e->volume, e->directory, e->name);
 	if (!force && stat(to, &st) == 0) {
-		say("%s gibt es hier schon, mit -f wird es ersetzt.\n", to);
+		say("%s already exists here, use -f to replace it.\n", to);
 		return -1;
 	}
 	if (link_open(node))
@@ -828,12 +736,12 @@ static int fetch(dn_u16 node, const struct dap_dirent *e, const char *to)
 		bad = 1;
 	prog_clear();
 	if (bad) {
-		say("%s: Schreiben misslungen, %s\n", part, strerror(errno));
+		say("%s: write failed, %s\n", part, strerror(errno));
 		link_close();
 	} else if (r) {
 		dap_failed(spec);
 	} else if (left) {
-		say("%s: %ld Byte fehlen.\n", spec, left);
+		say("%s: %ld bytes are missing.\n", spec, left);
 		link_close();
 		bad = 1;
 	} else if (dap_close_file(&ses.dap)) {
@@ -848,10 +756,10 @@ static int fetch(dn_u16 node, const struct dap_dirent *e, const char *to)
 #else
 	if (rename(part, to)) {
 #endif
-		say("%s ließ sich nicht in %s umbenennen.\n", part, to);
+		say("%s could not be renamed to %s.\n", part, to);
 		return -1;
 	}
-	prog_done(spec, to, bytes, f.text ? "Text" : "binär");
+	prog_done(spec, to, bytes, f.text ? "text" : "binary");
 	return 0;
 }
 
@@ -870,11 +778,11 @@ static int fetch_all(dn_u16 node, const char *spec, const char *to)
 		return 1;
 	}
 	if (!l.n) {
-		say("%s: keine Datei gefunden.\n", spec);
+		say("%s: no file found.\n", spec);
 		return 1;
 	}
 	if (l.n > 1 && !dir) {
-		say("%d Dateien passen, also muss %s ein Verzeichnis sein.\n", l.n, to);
+		say("%d files match, so %s must be a directory.\n", l.n, to);
 		free_listing(&l);
 		return 1;
 	}
@@ -891,7 +799,7 @@ static int fetch_all(dn_u16 node, const char *spec, const char *to)
 			failed++;
 	}
 	if (l.n > 1)
-		say("%d von %d Dateien kopiert.\n", l.n - failed, l.n);
+		say("%d of %d files copied.\n", l.n - failed, l.n);
 	free_listing(&l);
 	return failed;
 }
@@ -923,7 +831,7 @@ static unsigned char *load(const char *name, long *size)
 	long n = 0, max = 0, k;
 
 	if (!f) {
-		say("%s: %s\n", name, is_dir(name) ? "ist ein Verzeichnis" : strerror(errno));
+		say("%s: %s\n", name, is_dir(name) ? "is a directory" : strerror(errno));
 		return NULL;
 	}
 	do {
@@ -931,7 +839,7 @@ static unsigned char *load(const char *name, long *size)
 			max = max ? max * 2 : 65536;
 			q = realloc(b, (size_t)max);
 			if (!q) {
-				say("%s: zu wenig Speicher\n", name);
+				say("%s: out of memory\n", name);
 				free(b);
 				fclose(f);
 				return NULL;
@@ -988,7 +896,7 @@ static int store(dn_u16 node, const char *from, const char *to)
 	if (!k || strchr("]>:", to[k - 1]))
 		vms_name(base, from);
 	if (snprintf(spec, sizeof spec, "%s%s", to, base) > 255) {
-		say("%s: Name zu lang\n", to);
+		say("%s: name too long\n", to);
 		return -1;
 	}
 	b = load(from, &size);
@@ -1033,11 +941,11 @@ static int store(dn_u16 node, const char *from, const char *to)
 		return -1;
 	}
 	if (i < size) {
-		say("%s: vorzeitig beendet\n", spec);
+		say("%s: ended early\n", spec);
 		link_close();
 		return -1;
 	}
-	prog_done(from, name[0] ? name : spec, size, text ? "Text" : "binär");
+	prog_done(from, name[0] ? name : spec, size, text ? "text" : "binary");
 	return 0;
 }
 
@@ -1045,25 +953,26 @@ static int store(dn_u16 node, const char *from, const char *to)
 
 static int usage(void)
 {
-	say("DNCOPY " VERSION " - kopiert Dateien per DECnet\n\n"
-	    "  dncopy [Optionen] QUELLE [QUELLE ...] ZIEL\n"
-	    "  dncopy [Optionen] -d RECHNER::[VERZEICHNIS]*.*     Verzeichnis zeigen\n"
-	    "  dncopy -e                                          einrichten\n\n"
-	    "Dateien auf der VAX heißen RECHNER::DATEI, zum Beispiel\n"
+	say("DNCOPY " VERSION " - copies files over DECnet\n\n"
+	    "  dncopy [options] SOURCE [SOURCE ...] TARGET\n"
+	    "  dncopy [options] -d NODE::[DIRECTORY]*.*          list a directory\n"
+	    "  dncopy -e                                         set up\n\n"
+	    "Files on the VAX are written NODE::FILE, for example\n"
 	    "  dncopy VAX::MANDEL.BAS .\n"
 	    "  dncopy *.BAS VAX::[SMITH.BASIC]\n\n"
-	    "  -u NAME     Benutzer auf der VAX\n"
-	    "  -w DATEI    Passwort aus dieser Datei, sonst fragt DNCOPY danach\n"
-	    "  -t / -b     als Text / binär behandeln, sonst erkennt DNCOPY es selbst\n"
-	    "  -f          vorhandene Dateien auf diesem PC ersetzen\n"
-	    "  -a B.K      eigene DECnet-Adresse     -i KARTE   Netzwerkkarte\n"
-	    "  -k          Karten zeigen             -v DATEI   Protokoll schreiben\n");
+	    "  -u NAME     user name on the VAX\n"
+	    "  -w FILE     password from this file, otherwise DNCOPY asks for it\n"
+	    "  -t / -b     treat as text / binary, otherwise DNCOPY decides\n"
+	    "  -f          replace existing files on this PC\n"
+	    "  -a A.N      own DECnet address        -i CARD    network card\n"
+	    "              (with -a or -i DNCOPY runs without the DNETD service)\n"
+	    "  -k          list the cards            -v FILE    write a log\n");
 	return 2;
 }
 
 static int run(int argc, char **argv)
 {
-	int c, dir = 0, i, nsrc, failed = 0;
+	int c, dir = 0, i, nsrc, failed = 0, own = 0;
 	const char *to = NULL, *spec;
 	dn_u16 dst = 0, src = 0;
 
@@ -1081,13 +990,15 @@ static int run(int argc, char **argv)
 		case 'f': force = 1; break;
 		case 'a':
 			if (parse_addr(optarg, &cfg.addr)) {
-				say("%s ist keine DECnet-Adresse.\n", optarg);
+				say("%s is not a DECnet address.\n", optarg);
 				return 2;
 			}
+			own = 1;
 			break;
 		case 'i':
 			if (pick_card(optarg))
 				return 2;
+			own = 1;
 			break;
 		case 'k': return show_cards() > 0 ? 0 : 1;
 		case 'e': return setup() ? 1 : 0;
@@ -1109,8 +1020,12 @@ static int run(int argc, char **argv)
 	argv += optind;
 	if (argc < (dir ? 1 : 2) || (dir && argc > 1))
 		return usage();
-	if (!cfg.iface[0] || !cfg.addr) {
-		say("DNCOPY ist noch nicht eingerichtet: dncopy -e\n");
+	if (logfile)
+		net_note = note;
+	/* wer Adresse oder Karte angibt, will sie auch benutzen */
+	service = !own && net_service("DNCOPY");
+	if (!service && (!cfg.iface[0] || !cfg.addr)) {
+		say("DNCOPY is not set up yet: dncopy -e\n");
 		return 2;
 	}
 	nsrc = dir ? 1 : argc - 1;
@@ -1122,20 +1037,20 @@ static int run(int argc, char **argv)
 		if (spec && !src)
 			return 2;
 		if (dir ? !spec : !spec == !to) {
-			say(dir ? "Bitte RECHNER::VERZEICHNIS angeben.\n" :
-			    "Genau eine Seite muss auf der VAX liegen (RECHNER::DATEI).\n");
+			say(dir ? "Please give NODE::DIRECTORY.\n" :
+			    "Exactly one side must be on the VAX (NODE::FILE).\n");
 			return 2;
 		}
 	}
 	if (nsrc > 1 && to && *to && !strchr("]>:", to[strlen(to) - 1])) {
-		say("Bei mehreren Dateien muss das Ziel ein Verzeichnis sein, etwa VAX::[BASIC].\n");
+		say("With several files the target must be a directory, such as VAX::[BASIC].\n");
 		return 2;
 	}
 	if (nsrc > 1 && !to && !is_dir(argv[argc - 1])) {
-		say("%s ist kein Verzeichnis.\n", argv[argc - 1]);
+		say("%s is not a directory.\n", argv[argc - 1]);
 		return 2;
 	}
-	if (!cfg.user[0] && ask("Benutzer auf der VAX: ", cfg.user, sizeof cfg.user))
+	if (!cfg.user[0] && ask("User name on the VAX: ", cfg.user, sizeof cfg.user))
 		return 1;
 	if (cfg.secret[0]) {
 		if (read_secret())
@@ -1143,13 +1058,13 @@ static int run(int argc, char **argv)
 	} else if (cfg.user[0]) {
 		char q[80];
 
-		snprintf(q, sizeof q, "Passwort für %s: ", cfg.user);
+		snprintf(q, sizeof q, "Password for %s: ", cfg.user);
 		if (ask_hidden(q, password, sizeof password))
 			return 1;
 	}
-	if (net_start())
+	if (net_start(cfg.iface, cfg.addr))
 		return 1;
-	for (i = 0; i < nsrc && !plat_stopped() && !dead; i++) {
+	for (i = 0; i < nsrc && !plat_stopped() && !net_dead; i++) {
 		dn_u16 node = dst;
 
 		spec = remote(argv[i], &node);
@@ -1161,8 +1076,7 @@ static int run(int argc, char **argv)
 			failed += store(node, argv[i], to) != 0;
 	}
 	link_close();
-	dn_shutdown();
-	eth_close();
+	net_stop();
 	memset(password, 0, sizeof password);
 	return failed || i < nsrc || plat_stopped() ? 1 : 0;
 }

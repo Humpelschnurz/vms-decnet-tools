@@ -1,6 +1,8 @@
 # built programs
 /sidterm/sidterm
 /dncopy/dncopy
+/dnetd/dnetd
+/ncp/ncp
 *.exe
 *.o
 *.zip

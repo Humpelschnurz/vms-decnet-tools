@@ -1,5 +1,5 @@
 /*
- * falsim.c - kleiner FAL-Nachbau zum Pruefen von DNCOPY ohne VAX.
+ * falsim.c - kleiner Nachbau von FAL, NML und MIRROR zum Pruefen ohne VAX.
  * Dateien nur im Speicher; Benutzer TEST, Passwort GEHEIM.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -19,8 +19,11 @@ struct file {
 static struct file fs[64];
 static int nfs;
 static unsigned char mac[6];
-static struct file *cur;
-static int writing, block, mode_get;
+/* Zustand je Verbindung, damit mehrere DNCOPY zugleich arbeiten koennen */
+struct state { struct file *cur; int block, rfm, rat, mrs; };
+#define ST    ((struct state *)dn_get_user(l))
+#define cur   (ST->cur)
+#define block (ST->block)
 
 void say(const char *f, ...) { (void)f; }
 static void tx(void *c, const dn_u8 *d, const dn_u8 *p, unsigned n)
@@ -108,7 +111,6 @@ static void nam(struct dn_link *l, int t, const char *s)
 	m[0] = (unsigned char)t; m[1] = (unsigned char)strlen(s); memcpy(m + 2, s, strlen(s));
 	put(l, 15, m, (long)strlen(s) + 2);
 }
-static int rfm, rat, mrs;
 static void one(struct dn_link *l, int t, const unsigned char *b, long n)
 {
 	char s[300], x[120];
@@ -126,13 +128,13 @@ static void one(struct dn_link *l, int t, const unsigned char *b, long n)
 		int m = *p & 127, m2 = 0;
 		if (*p++ & 128) m2 = *p++;
 		(void)m2;
-		rfm = 2; rat = 0; mrs = 0;
+		ST->rfm = 2; ST->rat = 0; ST->mrs = 0;
 		if (m & 1) p++;
 		if (m & 2) p++;
-		if (m & 4) rfm = *p++;
-		if (m & 8) rat = *p++;
+		if (m & 4) ST->rfm = *p++;
+		if (m & 8) ST->rat = *p++;
 		if (m & 16) p += 2;
-		if (m & 32) mrs = p[0] | p[1] << 8;
+		if (m & 32) ST->mrs = p[0] | p[1] << 8;
 		break;
 	}
 	case 3:
@@ -148,22 +150,19 @@ static void one(struct dn_link *l, int t, const unsigned char *b, long n)
 			put(l, 7, "\2", 1);
 		} else if (b[0] == 1) {
 			cur = find(s, 0, 1);
-			writing = 0;
 			if (!cur) { status(l, 0x4032); break; }
 			attr(l, cur); put(l, 6, "", 0);
 		} else if (b[0] == 2) {
 			const char *q = strrchr(s, ']');
 			if (strstr(s, "VERBOTEN")) { status(l, 0x4000 | 0125); break; }
-			cur = mk(q ? q + 1 : s, rfm, rat, 0, mrs);
-			writing = 1;
+			cur = mk(q ? q + 1 : s, ST->rfm, ST->rat, 0, ST->mrs);
 			snprintf(x, sizeof x, "SIM$DISK:[TEST]%s;%d", cur->name, cur->ver);
 			attr(l, cur); nam(l, 1, x); put(l, 6, "", 0);
 		}
 		break;
 	case 4:
 		if (b[0] == 2) { put(l, 6, "", 0); break; }
-		mode_get = b[0] == 1;
-		if (mode_get) {
+		if (b[0] == 1) {
 			unsigned char d[4200] = { 0 };
 			if (b[2] == 5) {
 				if (!block) { status(l, 0x5000 | 0123); break; }
@@ -203,10 +202,61 @@ static void on_data(struct dn_link *l, const dn_u8 *b, unsigned len)
 static void on_conn(struct dn_link *l, const struct dn_conninfo *c)
 {
 	if (strcmp(c->user, "TEST") || strcmp(c->password, "GEHEIM")) dn_reject(l, 34, NULL, 0);
-	else dn_accept(l, NULL, 0);
+	else {
+		dn_set_user(l, calloc(1, sizeof(struct state)));
+		dn_accept(l, NULL, 0);
+	}
 }
-static void on_disc(struct dn_link *l, dn_u16 r) { (void)l; (void)r; }
+static void on_disc(struct dn_link *l, dn_u16 r) { (void)r; free(dn_get_user(l)); }
 static struct dn_object o = { 17, "FAL", on_conn, on_data, on_disc, NULL, NULL };
+
+/* NML: antwortet auf SHOW KNOWN NODES wie VMS; Benutzer FALSCH wird abgelehnt */
+static void nml_conn(struct dn_link *l, const struct dn_conninfo *c)
+{
+	static const dn_u8 v[3] = { 4, 0, 0 };
+	if (!strcmp(c->user, "FALSCH")) dn_reject(l, 34, NULL, 0);
+	else dn_accept(l, v, 3);
+}
+static void nml_data(struct dn_link *l, const dn_u8 *b, unsigned len)
+{
+	static const char *names[] = { "SIM", "ALPHA", "", "PC", "NODE4" };
+	dn_u8 m[40], one = 2, end = 0x80;
+	unsigned i, n, a;
+	if (len != 3 || b[0] != 20 || b[1] != 0 || b[2] != 0xff) {
+		dn_send(l, (const dn_u8 *)"\xff\xff\xff\4Nein", 8);
+		return;
+	}
+	dn_send(l, &one, 1);
+	for (i = 0; i < 1000; i++) {
+		char s[8];
+		snprintf(s, sizeof s, i < 5 ? names[i] : "N%u", i);
+		a = 1 << 10 | (i + 1);
+		n = (unsigned)strlen(s);
+		m[0] = 1; m[1] = m[2] = 0xff; m[3] = 0;
+		m[4] = (dn_u8)a; m[5] = (dn_u8)(a >> 8); m[6] = (dn_u8)(n | (i ? 0 : 0x80));
+		memcpy(m + 7, s, n);
+		m[7 + n] = 0; m[8 + n] = 0; m[9 + n] = 0x81; m[10 + n] = 4;  /* STATE */
+		dn_send(l, m, 11 + n);
+	}
+	dn_send(l, &end, 1);
+}
+static struct dn_object nml = { 19, "NML", nml_conn, nml_data, on_disc, NULL, NULL };
+
+/* MIRROR schickt alles zurueck */
+static void mir_conn(struct dn_link *l, const struct dn_conninfo *c)
+{
+	static const dn_u8 max[2] = { 0x00, 0x10 };
+	(void)c;
+	dn_accept(l, max, 2);
+}
+static void mir_data(struct dn_link *l, const dn_u8 *b, unsigned len)
+{
+	dn_u8 m[4096];
+	memcpy(m, b, len);
+	m[0] = 1;
+	dn_send(l, m, len);
+}
+static struct dn_object mirror = { 25, "MIRROR", mir_conn, mir_data, on_disc, NULL, NULL };
 
 int main(int argc, char **argv)
 {
@@ -228,6 +278,8 @@ int main(int argc, char **argv)
 	dn_init(&e, 1 << 10 | 1);
 	dn_node_mac(mac, 1 << 10 | 1);
 	dn_register_object(&o);
+	dn_register_object(&nml);
+	dn_register_object(&mirror);
 	while (!plat_stopped()) {
 		plat_wait(20);
 		while ((n = eth_recv(fb, sizeof fb)) > 0)

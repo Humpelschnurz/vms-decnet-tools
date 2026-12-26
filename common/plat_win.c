@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ipc.h"
 #include "plat.h"
 #include "keys.h"
 
@@ -83,7 +84,7 @@ static int load_pcap(void)
 	}
 	m = LoadLibraryA("wpcap.dll");
 	if (!m) {
-		say("Npcap fehlt. Bitte von https://npcap.com/ installieren.\n");
+		say("Npcap is missing. Please install it from https://npcap.com/.\n");
 		return -1;
 	}
 #define GET(v, s) get_proc(m, s, &(v), sizeof (v))
@@ -93,7 +94,7 @@ static int load_pcap(void)
 	    !GET(p_sendpacket, "pcap_sendpacket") || !GET(p_compile, "pcap_compile") ||
 	    !GET(p_setfilter, "pcap_setfilter") || !GET(p_freecode, "pcap_freecode") ||
 	    !GET(p_datalink, "pcap_datalink") || !GET(p_geterr, "pcap_geterr")) {
-		say("wpcap.dll ist zu alt. Bitte Npcap von https://npcap.com/ installieren.\n");
+		say("wpcap.dll is too old. Please install Npcap from https://npcap.com/.\n");
 		return -1;
 	}
 	/* Wine hat fuer diese beiden nur Attrappen, die das Programm abbrechen */
@@ -116,7 +117,7 @@ int eth_list(struct plat_if *list, int max)
 	if (load_pcap())
 		return -1;
 	if (p_findalldevs(&all, err) < 0) {
-		say("Netzwerkkarten: %s\n", err);
+		say("Network cards: %s\n", err);
 		return -1;
 	}
 	for (d = all; d && n < max; d = d->next) {
@@ -146,11 +147,11 @@ int eth_open(const char *name)
 		return -1;
 	pc = p_open_live(name, 65535, 1, 10, err);
 	if (!pc) {
-		say("Netzwerkkarte: %s\n", err);
+		say("Network card: %s\n", err);
 		return -1;
 	}
 	if (p_datalink(pc) != 1) {
-		say("Diese Karte liefert kein Ethernet.\n");
+		say("This card does not provide Ethernet.\n");
 		eth_close();
 		return -1;
 	}
@@ -161,7 +162,7 @@ int eth_open(const char *name)
 	if (p_setmintocopy)
 		p_setmintocopy(pc, 0);          /* jeden Rahmen sofort melden */
 	if (p_setnonblock(pc, 1, err) < 0) {
-		say("Netzwerkkarte: %s\n", err);
+		say("Network card: %s\n", err);
 		eth_close();
 		return -1;
 	}
@@ -180,6 +181,8 @@ int eth_recv(unsigned char *frame, unsigned max)
 	struct pcap_pkthdr *h;
 	int r;
 
+	if (!pc)
+		return -1;
 	while ((r = p_next_ex(pc, &h, &d)) == 1) {
 		if (h->caplen <= 14 || h->caplen > max || d[12] != 0x60 || d[13] != 0x03)
 			continue;
@@ -194,6 +197,7 @@ void eth_close(void)
 	if (pc)
 		p_close(pc);
 	pc = NULL;
+	pcev = NULL;
 }
 
 static BOOL WINAPI on_ctrl(DWORD type)
@@ -236,7 +240,7 @@ int con_raw(void)
 	    !SetConsoleMode(hin, ENABLE_EXTENDED_FLAGS | (in_mode & ENABLE_QUICK_EDIT_MODE))) {
 		SetConsoleMode(hout, out_mode);
 		SetConsoleMode(hin, in_mode);
-		say("Diese Konsole kann keine VT-Steuerfolgen (Windows 10 oder neuer nötig).\n");
+		say("This console does not support VT sequences (needs Windows 10 or later).\n");
 		return -1;
 	}
 	raw = 1;
@@ -319,32 +323,64 @@ void con_pause(void)
 	DWORD ids[2];
 
 	if (GetConsoleProcessList(ids, 2) == 1) {
-		say("\nWeiter mit der Eingabetaste.");
+		say("\nPress Enter to continue.");
 		getchar();
 	}
 }
 
-/* das Handle bleibt offen, bis das Programm endet */
+/* Mutex anlegen: NULL = gehoert schon jemand anderem */
+static HANDLE lock_one(const char *name)
+{
+	HANDLE h = CreateMutexA(NULL, FALSE, name);
+
+	if (h && GetLastError() == ERROR_ALREADY_EXISTS) {
+		CloseHandle(h);
+		h = NULL;
+	}
+	return h;
+}
+
+/* Die Handles bleiben offen, bis das Programm endet. Mit Global sieht es auch
+   der Dienst; nur den kurzen Namen nehmen SIDTERM bis 0.10 und DNCOPY bis 0.3.
+   Ein Dienst laeuft in Sitzung 0, dort sind beide Namen dasselbe Objekt. */
 int plat_lock(const char *name)
 {
-	return CreateMutexA(NULL, FALSE, name) && GetLastError() == ERROR_ALREADY_EXISTS ? -1 : 0;
+	char global[80];
+	DWORD session = 1;
+	HANDLE h;
+
+	snprintf(global, sizeof global, "Global\\%s", name);
+	h = lock_one(global);
+	if (!h)
+		return -1;
+	ProcessIdToSessionId(GetCurrentProcessId(), &session);
+	if (session && !lock_one(name)) {
+		CloseHandle(h);
+		return -1;
+	}
+	return 0;
 }
 
 void plat_wait(int ms)
 {
-	HANDLE h[2];
+	HANDLE h[3], ipc = ipc_event();
 	DWORD n = 0;
 
-	if (ms > 10 && !pcev)
+	if (ms > 10 && pc && !pcev)
 		ms = 10;
+	if (ipc)
+		h[n++] = ipc;
 	if (pcev)
 		h[n++] = pcev;
 	if (raw)
 		h[n++] = hin;
 	if (n)
 		WaitForMultipleObjects(n, h, FALSE, (DWORD)ms);
-	else
-		Sleep((DWORD)ms);
+	if (ipc)
+		ResetEvent(ipc);        /* danach werden alle Verbindungen gelesen */
+	if (n)
+		return;
+	Sleep((DWORD)ms);
 }
 
 unsigned long plat_ms(void)

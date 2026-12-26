@@ -21,6 +21,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "ipc.h"
 #include "plat.h"
 
 static int sock = -1, ifindex, raw, utf8, in_eof;
@@ -65,14 +66,14 @@ int eth_open(const char *name)
 
 	ifindex = (int)if_nametoindex(name);
 	if (!ifindex) {
-		say("Netzwerkkarte %s gibt es nicht.\n", name);
+		say("There is no network card %s.\n", name);
 		return -1;
 	}
 	/* ETH_P_ALL: auf einem Bridge-Port saehe ein Socket nur fuer 0x6003
 	   nichts, weil die Bridge die Rahmen vorher nimmt */
 	sock = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
 	if (sock < 0) {
-		say("%s: %s\n", "Zugriff auf die Netzwerkkarte (sudo oder setcap nötig)", strerror(errno));
+		say("%s: %s\n", "Access to the network card (needs sudo or setcap)", strerror(errno));
 		return -1;
 	}
 	memset(&sa, 0, sizeof sa);
@@ -89,7 +90,7 @@ int eth_open(const char *name)
 	mr.mr_ifindex = ifindex;
 	mr.mr_type = PACKET_MR_PROMISC;
 	if (setsockopt(sock, SOL_PACKET, PACKET_ADD_MEMBERSHIP, &mr, sizeof mr) < 0)
-		say("%s: %s\n", "Promiscuous-Modus", strerror(errno));
+		say("%s: %s\n", "Promiscuous mode", strerror(errno));
 	return 0;
 }
 
@@ -268,10 +269,17 @@ int plat_lock(const char *name)
 
 void plat_wait(int ms)
 {
-	struct pollfd pfd[2] = { { sock, POLLIN, 0 }, { 0, POLLIN, 0 } };
+	struct pollfd pfd[66];
+	int n = ipc_pollfds(pfd, 64);
 
+	pfd[n].fd = sock;
+	pfd[n++].events = POLLIN;
 	/* ohne Roh-Modus (Suche, Verbindungsaufbau) nicht auf Tasten achten */
-	poll(pfd, raw && !in_eof ? 2 : 1, ms);
+	if (raw && !in_eof) {
+		pfd[n].fd = 0;
+		pfd[n++].events = POLLIN;
+	}
+	poll(pfd, (nfds_t)n, ms);
 }
 
 unsigned long plat_ms(void)
