@@ -234,7 +234,7 @@ static int active_links(dn_u16 addr)            /* 0 = alle */
 	int n = 0;
 
 	for (c = clients; c; c = c->next)
-		if (c->link && (!addr || c->node == addr))
+		if ((c->link && (!addr || c->node == addr)) || (c->lat && !addr))
 			n++;
 	return n;
 }
@@ -349,9 +349,27 @@ static void show_links(void)
 			out(" %-18s %-16s  %-16s  %s", node_text(c->node), c->object, c->program,
 			    c->up ? "run" : "connecting");
 			n++;
+		} else if (c->lat) {
+			out(" %-18s %-16s  %-16s  %s", c->service, "LAT", c->program,
+			    c->up ? "run" : "connecting");
+			n++;
 		}
 	out("%s", "");
 	out("%d link%s", n, n == 1 ? "" : "s");
+}
+
+static void show_services(void)
+{
+	char s[200];
+	int i;
+
+	title("Known LAT Service Summary");
+	out("Service           Node           Rating  Identification");
+	out("%s", "");
+	for (i = 0; lat_ok && net_lat_line(i, s, sizeof s); i++)
+		out("%s", s);
+	out("%s", "");
+	out("%d service%s", i, i == 1 ? "" : "s");
 }
 
 static void show_lines(void)
@@ -607,6 +625,8 @@ static void show(char **w, int n)
 		show_adjacent();
 	else if (n == 2 && (kw(w[0], "KNown") || kw(w[0], "ACtive")) && kw(w[1], "LINKs"))
 		show_links();
+	else if (n == 2 && kw(w[0], "KNown") && kw(w[1], "Services"))
+		show_services();
 	else if (n == 2 && (kw(w[0], "KNown") || kw(w[0], "ACtive")) &&
 	         (kw(w[1], "LINEs") || kw(w[1], "Circuits")))
 		show_lines();

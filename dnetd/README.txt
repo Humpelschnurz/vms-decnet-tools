@@ -1,10 +1,13 @@
-DNETD 0.3 and NCP 0.1 - resident DECnet for Windows and Linux
+DNETD 0.4 and NCP 0.2 - resident DECnet for Windows and Linux
 ============================================================
 
 DNETD runs in the background and makes this computer a DECnet Phase IV end
 node with one fixed address. SIDTERM (0.12 or later) and DNCOPY (0.4 or
 later) share it: any mix at the same time, up to 16 links, all through that
 one address. NCP configures DNETD and manages the nodes.
+
+From 0.4 on DNETD also serves LAT sessions of SIDTERM (0.14 or later), up to
+16 as well. LAT uses the normal address of the card, not the DECnet address.
 
 Without DNETD, SIDTERM and DNCOPY work as before, each with its own address.
 
@@ -40,6 +43,7 @@ NCP
   SHOW NODE MYVAX           one node, by name or address
   SHOW EXECUTOR             this computer
   SHOW KNOWN LINKS          connections of the programs
+  SHOW KNOWN SERVICES       LAT services announced on this Ethernet
   SHOW KNOWN LINES          network cards
   SET NODE 1.1 NAME MYVAX   add or rename
   CLEAR NODE MYVAX          remove

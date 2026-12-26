@@ -9,6 +9,7 @@
 #include <time.h>
 
 #include "ipc.h"
+#include "lat/lat.h"
 #include "net.h"
 #include "plat.h"
 
@@ -24,6 +25,7 @@ static unsigned long last_tick;
 static struct ipc *svc;
 static dn_u16 svc_addr;
 static struct dn_object *svc_handler;   /* NULL = kein Link */
+static int svc_lat;                     /* DNETD kann LAT */
 static unsigned long svc_sent, svc_taken, svc_unacked;
 static int info_come, info_heard, done_come, done_rc;
 static dn_u16 info_addr;
@@ -32,20 +34,26 @@ static void (*svc_line)(const char *s);
 /* fuer dn_link reicht ein Wert ungleich NULL, der Inhalt ist nsp.c bekannt */
 #define SVC_LINK ((struct dn_link *)(void *)&svc)
 
+/* LAT ueber die eigene Karte */
+static int lat_on, lat_sid = -1;
+static char lat_want[LAT_NAMELEN + 1];  /* wartet auf die Ansage dieses Dienstes */
+static unsigned long lat_since;
+static struct dn_object *lat_handler;
+#define LAT_LINK ((struct dn_link *)(void *)&lat_sid)
+
 /* ---- eigene Netzwerkkarte -------------------------------------------------- */
 
-static void send_frame(void *ctx, const dn_u8 *dst, const dn_u8 *payload, unsigned len)
+static void send_type(int type, const dn_u8 *dst, const dn_u8 *payload, unsigned len)
 {
 	unsigned char f[ETH_MAXFRAME];
 	unsigned n = 14 + len;
 
-	(void)ctx;
 	if (n > sizeof f)
 		return;
 	memcpy(f, dst, 6);
 	memcpy(f + 6, mymac, 6);
-	f[12] = DN_ETHERTYPE >> 8;
-	f[13] = DN_ETHERTYPE & 0xff;
+	f[12] = (unsigned char)(type >> 8);
+	f[13] = (unsigned char)type;
 	memcpy(f + 14, payload, len);
 	while (n < 60)
 		f[n++] = 0;
@@ -55,6 +63,12 @@ static void send_frame(void *ctx, const dn_u8 *dst, const dn_u8 *payload, unsign
 		net_frame(1, f, n);
 	if (eth_send(f, n) && net_note)
 		net_note("sending failed");
+}
+
+static void send_frame(void *ctx, const dn_u8 *dst, const dn_u8 *payload, unsigned len)
+{
+	(void)ctx;
+	send_type(DN_ETHERTYPE, dst, payload, len);
 }
 
 static void *xalloc(void *ctx, unsigned n) { (void)ctx; return malloc(n); }
@@ -67,6 +81,8 @@ static void core_log(void *ctx, int level, const char *msg)
 	if (net_note)
 		net_note(msg);
 }
+
+static void lat_poll(unsigned long now);
 
 static void card_pump(void)
 {
@@ -81,15 +97,112 @@ static void card_pump(void)
 			net_maxframe = (unsigned)n;
 		if (net_frame)
 			net_frame(0, f, (unsigned)n);
-		dn_input(f + 6, f, f + 14, (unsigned)n - 14);
+		if (lat_on)
+			lat_input(f + 6, f, f + 14, (unsigned)n - 14);
+		else
+			dn_input(f + 6, f, f + 14, (unsigned)n - 14);
 	}
 	if (n < 0)
 		net_dead = 1;
 	t = plat_ms();
-	if (t - last_tick >= 100) {
+	if (lat_on) {
+		lat_poll(t);
+	} else if (t - last_tick >= 100) {
 		dn_tick((unsigned)(t - last_tick));
 		last_tick = t;
 	}
+}
+
+/* ---- LAT ohne DNETD ---------------------------------------------------------- */
+
+static void lat_frame(void *ctx, const dn_u8 *dst, const dn_u8 *payload, unsigned len)
+{
+	(void)ctx;
+	send_type(LAT_ETHERTYPE, dst, payload, len);
+}
+
+static void lat_gone(int reason)
+{
+	struct dn_object *h = lat_handler;
+
+	lat_handler = NULL;
+	lat_sid = -1;
+	lat_want[0] = 0;
+	if (h)
+		h->disconnect(LAT_LINK, (dn_u16)reason);
+}
+
+static void lat_data(void *ctx, int sid, const unsigned char *buf, unsigned len)
+{
+	(void)ctx;
+	if (sid == lat_sid && lat_handler)
+		lat_handler->data(LAT_LINK, buf, len);
+}
+
+static void lat_event(void *ctx, int sid, int ev, int reason)
+{
+	(void)ctx;
+	if (sid != lat_sid)
+		return;
+	if (ev == LAT_EV_DOWN)
+		lat_gone(reason);
+	else if (lat_handler)
+		lat_handler->connected(LAT_LINK, NULL, 0);
+}
+
+static void lat_log(void *ctx, const char *msg)
+{
+	(void)ctx;
+	if (net_note)
+		net_note(msg);
+}
+
+/* verbinden, sobald der Dienst bekannt ist */
+static void lat_try(unsigned long now)
+{
+	int sid;
+
+	if (!lat_want[0])
+		return;
+	if (lat_find_service(lat_want)) {
+		sid = lat_connect(lat_want, "SIDTERM");
+		lat_want[0] = 0;
+		lat_sid = sid;
+		if (sid < 0)
+			lat_gone(-sid);
+	} else if (now - lat_since >= NET_LATWAIT) {
+		lat_gone(LAT_R_NOSVC);
+	}
+}
+
+static void lat_poll(unsigned long now)
+{
+	if (now - last_tick >= 10) {
+		lat_tick((unsigned)(now - last_tick));
+		last_tick = now;
+	}
+	lat_try(now);
+}
+
+/* wie ein DECserver ohne eigenen Namen */
+void net_lat_name(char *buf, const unsigned char *mac)
+{
+	snprintf(buf, LAT_NAMELEN + 1, "LAT_%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2],
+	         mac[3], mac[4], mac[5]);
+}
+
+int net_lat_line(int i, char *buf, unsigned size)
+{
+	const struct lat_service *v = lat_service(i);
+
+	if (!v)
+		return 0;
+	snprintf(buf, size, "%-16s  %-16s  %3d  %s", v->name, v->node, v->rating, v->ident);
+	/* die Texte kommen aus dem Netz: keine Steuerzeichen ans Terminal */
+	for (; *buf; buf++)
+		if ((unsigned char)*buf < ' ' || (unsigned char)*buf > '~')
+			*buf = '.';
+	return 1;
 }
 
 /* ---- DNETD ------------------------------------------------------------------ */
@@ -114,6 +227,7 @@ static void svc_pump(void)
 		case IPC_WELCOME:
 			if (len >= 3 && p[2])
 				svc_addr = (dn_u16)(p[0] | p[1] << 8);
+			svc_lat = len >= 4 && p[3];
 			info_come = 1;
 			break;
 		case IPC_CONNECTED:
@@ -236,7 +350,7 @@ int net_start(const char *iface, dn_u16 addr)
 		    "address, or set up the DNETD service.\n", dn_ntoa(addr));
 		return -1;
 	}
-	if (eth_open(iface))
+	if (eth_open(iface, ETH_DECNET))
 		return -1;
 	dn_node_mac(mymac, addr);
 	memset(&env, 0, sizeof env);
@@ -250,6 +364,38 @@ int net_start(const char *iface, dn_u16 addr)
 	dn_seed_links((dn_u16)(time(NULL) ^ (plat_ms() << 4)));
 	last_tick = plat_ms();
 	dn_tick(0);
+	return 0;
+}
+
+int net_lat_start(const char *iface)
+{
+	struct lat_env env;
+
+	if (svc) {
+		if (svc_lat)
+			return 0;
+		say("This DNETD does not offer LAT, that needs DNETD 0.4 or later. Please install the\n"
+		    "new one (dnetd -install), or name the network card: sidterm -i CARD /LAT ...\n");
+		return -1;
+	}
+	if (eth_mac(iface, mymac)) {
+		say("The address of the network card cannot be read.\n");
+		return -1;
+	}
+	if (eth_open(iface, ETH_LAT))
+		return -1;
+	memset(&env, 0, sizeof env);
+	env.send_frame = lat_frame;
+	env.data = lat_data;
+	env.event = lat_event;
+	env.log = lat_log;
+	env.verbose = net_note ? 2 : 0;
+	memcpy(env.mac, mymac, 6);
+	net_lat_name(env.node, mymac);
+	strcpy(env.ident, "SIDTERM");
+	lat_init(&env, (unsigned)time(NULL) ^ (unsigned)(plat_ms() << 4));
+	lat_on = 1;
+	lat_since = last_tick = plat_ms();
 	return 0;
 }
 
@@ -272,7 +418,11 @@ void net_stop(void)
 		svc = NULL;
 		return;
 	}
-	dn_shutdown();
+	if (lat_on)
+		lat_shutdown();
+	else
+		dn_shutdown();
+	lat_on = 0;
 	eth_close();
 }
 
@@ -320,8 +470,25 @@ struct dn_link *net_connect(const struct dn_connreq *req, struct dn_object *hand
 	return SVC_LINK;
 }
 
+struct dn_link *net_lat_connect(const char *service, struct dn_object *handler)
+{
+	if (net_dead)
+		return NULL;
+	if (svc) {
+		svc_sent = svc_taken = svc_unacked = 0;
+		svc_handler = handler;
+		ipc_put(svc, IPC_LAT, service, (unsigned)strlen(service));
+		return SVC_LINK;
+	}
+	snprintf(lat_want, sizeof lat_want, "%s", service);
+	lat_handler = handler;
+	return LAT_LINK;
+}
+
 int net_send(struct dn_link *l, const dn_u8 *buf, unsigned len)
 {
+	if (lat_on)
+		return lat_write(lat_sid, buf, len) == (int)len ? 0 : -1;
 	if (!svc)
 		return dn_send(l, buf, len);
 	if (!svc_handler || net_dead || len > IPC_MAXMSG)
@@ -335,6 +502,13 @@ int net_disconnect(struct dn_link *l, dn_u16 reason)
 {
 	unsigned char m[2];
 
+	if (lat_on) {
+		if (lat_sid >= 0)
+			lat_disconnect(lat_sid);
+		else
+			lat_gone(LAT_R_USER);
+		return 0;
+	}
 	if (!svc)
 		return dn_disconnect(l, reason, NULL, 0);
 	m[0] = (unsigned char)reason;
@@ -345,6 +519,8 @@ int net_disconnect(struct dn_link *l, dn_u16 reason)
 
 unsigned net_pending(struct dn_link *l)
 {
+	if (lat_on)
+		return LAT_TXBUF - lat_room(lat_sid);
 	return svc ? (unsigned)(svc_sent - svc_taken + svc_unacked) : dn_pending(l);
 }
 

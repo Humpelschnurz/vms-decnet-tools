@@ -7,8 +7,11 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #define _WIN32_WINNT 0x0A00
+#include <winsock2.h>
 #include <windows.h>
+#include <iphlpapi.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "ipc.h"
@@ -57,7 +60,7 @@ static pcap_t *pc;
 static HANDLE pcev, hin, hout;
 static DWORD in_mode, out_mode;
 static UINT out_cp;
-static int raw, key_modes;
+static int raw, key_modes, protocols;
 static volatile LONG stop;
 
 static int get_proc(HMODULE m, const char *name, void *var, size_t size)
@@ -138,13 +141,44 @@ int eth_list(struct plat_if *list, int max)
 	return n;
 }
 
-int eth_open(const char *name)
+/* Npcap nennt die Karte \Device\NPF_{GUID}, Windows {GUID} */
+int eth_mac(const char *name, unsigned char *mac)
+{
+	const char *guid = strchr(name, '{');
+	IP_ADAPTER_ADDRESSES *all, *a;
+	ULONG size = 65536, r;
+	int rc = -1;
+
+	if (!guid)
+		return -1;
+	do {
+		all = malloc(size);
+		if (!all)
+			return -1;
+		r = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_INCLUDE_ALL_INTERFACES, NULL, all, &size);
+		if (r)
+			free(all);
+	} while (r == ERROR_BUFFER_OVERFLOW);
+	if (r)
+		return -1;
+	for (a = all; a; a = a->Next)
+		if (!_stricmp(a->AdapterName, guid) && a->PhysicalAddressLength == 6) {
+			memcpy(mac, a->PhysicalAddress, 6);
+			rc = 0;
+			break;
+		}
+	free(all);
+	return rc;
+}
+
+int eth_open(const char *name, int protos)
 {
 	struct bpf_program f;
 	char err[ERRBUF] = "";
 
 	if (load_pcap())
 		return -1;
+	protocols = protos;
 	pc = p_open_live(name, 65535, 1, 10, err);
 	if (!pc) {
 		say("Network card: %s\n", err);
@@ -155,7 +189,8 @@ int eth_open(const char *name)
 		eth_close();
 		return -1;
 	}
-	if (p_compile(pc, &f, "ether proto 0x6003", 1, 0xffffffff) == 0) {
+	if (p_compile(pc, &f, protos == ETH_LAT ? "ether proto 0x6004" : protos == ETH_DECNET ?
+	              "ether proto 0x6003" : "ether proto 0x6003 or ether proto 0x6004", 1, 0xffffffff) == 0) {
 		p_setfilter(pc, &f);
 		p_freecode(&f);
 	}
@@ -184,7 +219,9 @@ int eth_recv(unsigned char *frame, unsigned max)
 	if (!pc)
 		return -1;
 	while ((r = p_next_ex(pc, &h, &d)) == 1) {
-		if (h->caplen <= 14 || h->caplen > max || d[12] != 0x60 || d[13] != 0x03)
+		if (h->caplen <= 14 || h->caplen > max || d[12] != 0x60 ||
+		    !((d[13] == 0x03 && (protocols & ETH_DECNET)) ||
+		      (d[13] == 0x04 && (protocols & ETH_LAT))))
 			continue;
 		memcpy(frame, d, h->caplen);
 		return (int)h->caplen;

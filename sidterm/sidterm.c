@@ -2,7 +2,8 @@
  * sidterm.c - DECnet-Terminal fuer Windows und Linux.
  *
  * Der PC wird selbst ein DECnet-Phase-IV-Endknoten und meldet sich per
- * CTERM (wie SET HOST) an einem VMS-Rechner an. Die VT-Darstellung macht
+ * CTERM (wie SET HOST) an einem VMS-Rechner an, oder per LAT wie an einem
+ * Terminalserver. Die VT-Darstellung macht
  * das Terminalfenster, in dem SIDTERM laeuft.
  *
  * DECnet-Kern und CTERM: Torsten Buelck, siehe decnet/. Ablauf der
@@ -17,13 +18,15 @@
 #include <string.h>
 #include <time.h>
 
+#include "ipc.h"
 #include "net.h"
 #include "plat.h"
 #include "keys.h"
 #include "sound.h"
 #include "decnet/cterm.h"
+#include "lat/lat.h"
 
-#define VERSION   "0.13"
+#define VERSION   "0.15"
 #define CFGFILE   "sidterm.cfg"
 #define LOGFILE   "sidterm.log"
 #define MAXHOSTS  32
@@ -208,7 +211,7 @@ static int scan(int seconds, dn_u16 until)
 	unsigned long t0;
 	int n = 0;
 
-	if (eth_open(cfg.iface))
+	if (eth_open(cfg.iface, ETH_DECNET))
 		return -1;
 	say("Listening for DECnet nodes for up to %d seconds ...\n", seconds);
 	nheard = largest = 0;
@@ -408,10 +411,19 @@ static struct msg *next_msg(void)
 }
 
 /* 0 = verbunden, sonst steht der Grund in ses.reason */
+static int link_wait(unsigned long limit)
+{
+	unsigned long t = plat_ms();
+
+	while (ses.link && !ses.up && !ses.gone && !net_dead && !plat_stopped() &&
+	       plat_ms() - t < limit)
+		net_pump(50);
+	return ses.up && !ses.gone ? 0 : -1;
+}
+
 static int link_open(dn_u16 node, int object)
 {
 	struct dn_connreq req;
-	unsigned long t = plat_ms();
 
 	memset(&ses, 0, sizeof ses);
 	memset(&req, 0, sizeof req);
@@ -419,13 +431,25 @@ static int link_open(dn_u16 node, int object)
 	req.objnum = (dn_u8)object;
 	req.srcname = "SIDTERM";
 	ses.link = net_connect(&req, &handler);
-	while (ses.link && !ses.up && !ses.gone && !net_dead && !plat_stopped() &&
-	       plat_ms() - t < 30000)
-		net_pump(50);
-	if (ses.up && !ses.gone)
+	if (!link_wait(30000))
 		return 0;
 	if (!ses.gone)
 		ses.reason = net_dead ? 41 : 38;
+	return -1;
+}
+
+static int link_open_lat(const char *name)
+{
+	memset(&ses, 0, sizeof ses);
+	ses.link = net_lat_connect(name, &handler);
+	if (!link_wait(3000))
+		return 0;
+	if (ses.link && !net_dead && !plat_stopped())
+		say("Waiting for %s to be announced, this can take a minute ...\n", name);
+	if (!link_wait(NET_LATWAIT + 15000))
+		return 0;
+	if (!ses.gone)
+		ses.reason = net_dead ? LAT_R_LOST : LAT_R_NOANSWER;
 	return -1;
 }
 
@@ -934,15 +958,160 @@ static void keys_feed(struct cterm *c)
 		cterm_keys(c, keys.p + keys.pos++, 1);
 }
 
-static int login(dn_u16 node, const char *termtype)
+/* ---- LAT ------------------------------------------------------------------- */
+
+static int lat_held;                    /* die VAX hat mit XOFF angehalten */
+static unsigned long lat_heldat;
+
+/* Der Eingabepuffer von VMS fasst 78 Zeichen, und ohne SET TERMINAL/HOSTSYNC
+   gehen weitere verloren, ohne dass XOFF kommt. Langer Text geht deshalb in
+   Stuecken hinaus, das naechste erst nach dem Echo des vorigen. */
+#define PIECE     40
+#define TYPED     20            /* so wenig passt immer noch dazu */
+#define NOECHO_MS 2000          /* ohne Echo (Passwort) geht es dann weiter */
+
+static struct {
+	char want[PIECE];               /* erwartetes Echo ohne Leerraum */
+	unsigned len, seen;
+	int esc;                        /* in einer Steuerfolge */
+	unsigned long since;
+} echoed;
+
+static void echo_want(const char *p, unsigned n)
+{
+	echoed.len = echoed.seen = 0;
+	echoed.since = plat_ms();
+	for (; n; n--, p++)
+		if ((unsigned char)*p > ' ' || *p == '\r')
+			echoed.want[echoed.len++] = *p;
+}
+
+/* Steuerfolgen, Leerraum und Zeilenumbrueche im Echo zaehlen nicht */
+static void echo_see(char ch)
+{
+	unsigned char c = (unsigned char)ch;
+
+	if (c == 033) {
+		echoed.esc = 1;
+		return;
+	}
+	if (echoed.esc) {
+		if (echoed.esc == 1)
+			echoed.esc = ch == '[' ? 2 : 0;
+		else if (c >= 0x40)
+			echoed.esc = 0;
+		return;
+	}
+	if (echoed.seen == echoed.len || (c <= ' ' && ch != echoed.want[echoed.seen]))
+		return;
+	if (ch != echoed.want[echoed.seen])
+		echoed.seen = 0;
+	if (ch == echoed.want[echoed.seen])
+		echoed.seen++;
+}
+
+/* Der Rechner liefert den fertigen Bildschirminhalt. XOFF und XON gelten dem
+   Terminalserver, also uns: Sein Eingabepuffer ist voll. */
+static void lat_net(const unsigned char *p, unsigned n)
+{
+	for (; n; n--, p++)
+		if (*p == 0x13) {
+			lat_held = 1;
+			lat_heldat = plat_ms();
+		} else if (*p == 0x11) {
+			lat_held = 0;
+		} else {
+			echo_see((char)*p);
+			term_write(NULL, (const char *)p, 1);
+		}
+}
+
+static void lat_feed(void)
+{
+	size_t n = keys.len - keys.pos, i;
+	const char *p = keys.p + keys.pos;
+
+	/* ein verlorenes XON soll die Tastatur nicht fuer immer sperren */
+	if (lat_held && plat_ms() - lat_heldat > 10000)
+		lat_held = 0;
+	if (!n || lat_held || !ses.link || net_pending(ses.link))
+		return;
+	if (n > TYPED) {
+		if (echoed.seen < echoed.len && plat_ms() - echoed.since < NOECHO_MS)
+			return;
+		if (n > PIECE)
+			n = PIECE;
+		for (i = 0; i < n; i++)
+			if (p[i] == '\r')
+				n = i + 1;
+		echo_want(p, (unsigned)n);
+	}
+	if (!net_send(ses.link, (const unsigned char *)p, (unsigned)n))
+		keys.pos += n;
+}
+
+static void lat_print(const char *s)
+{
+	say("%s\n", s);
+}
+
+/* alle bekannten Dienste */
+static int lat_known(void)
+{
+	char s[200];
+	int i;
+
+	if (service)
+		return net_admin(IPC_COMMAND, "SHOW KNOWN SERVICES", 19, lat_print);
+	say("\nService           Node           Rating  Identification\n\n");
+	for (i = 0; net_lat_line(i, s, sizeof s); i++)
+		say("%s\n", s);
+	say("\n%d service%s\n", i, i == 1 ? "" : "s");
+	return i ? 0 : 1;
+}
+
+static int lat_list(void)
+{
+	unsigned long t = plat_ms();
+	int rc;
+
+	if (net_lat_start(cfg.iface))
+		return 1;
+	if (!service) {
+		say("Listening for LAT services for 65 seconds, Ctrl-C to stop ...\n");
+		while (!net_dead && !plat_stopped() && plat_ms() - t < 65000)
+			net_pump(100);
+	}
+	rc = lat_known();
+	net_stop();
+	return rc != 0;
+}
+
+/* lat: Name des LAT-Dienstes, NULL = CTERM zu node */
+static int login(dn_u16 node, const char *lat, const char *termtype)
 {
 	struct cterm c;
 	struct msg *m;
 	unsigned long t, last;
 	int rc = 0, quit = 0;
 
-	if (net_start(cfg.iface, cfg.addr))
+	if (lat ? net_lat_start(cfg.iface) : net_start(cfg.iface, cfg.addr))
 		return 1;
+	if (lat) {
+		say("LAT%s, connecting to %s ... Ctrl-C to cancel\n", service ? " via DNETD" : "", lat);
+		if (link_open_lat(lat)) {
+			if (!plat_stopped()) {
+				say("No connection to %s: %s (%d).\n", lat, lat_reason_text(ses.reason),
+				    ses.reason);
+				if (ses.reason == LAT_R_NOSVC && !net_dead)
+					lat_known();
+			}
+			rc = 1;
+			goto done;
+		}
+		memset(&c, 0, sizeof c);
+		goto connected;
+	}
 	if (node == net_addr()) {
 		net_stop();
 		say("The PC and the remote node have the same address.\n");
@@ -969,6 +1138,7 @@ static int login(dn_u16 node, const char *termtype)
 	con_size(&c.width, &c.height);
 	cterm_init(&c);
 
+connected:
 	say("Connected. Disconnect with Ctrl-F12 or Ctrl-].\n");
 	script.limit = 30000;
 	if (!script.f && con_raw()) {
@@ -983,22 +1153,28 @@ static int login(dn_u16 node, const char *termtype)
 
 		net_pump(holding() || slow.pos < slow.len ? 5 : 20);
 		while (!c.unbound && (m = next_msg()) != NULL) {
-			cterm_net(&c, m->data, (long)m->len);
+			if (lat)
+				lat_net(m->data, m->len);
+			else
+				cterm_net(&c, m->data, (long)m->len);
 			got = 1;
 			free(m);
 		}
 		if (sound_active())
 			show();
 		else if (got)
-			slow_packet(c.read_pending);
+			slow_packet(lat || c.read_pending);     /* LAT buendelt nicht */
 		else
 			slow_step();
 		if (c.unbound || ses.gone || net_dead)
 			break;
 		for (; asked; asked--) {
-			const char *id = strcmp(c.termtype, "VT100") ? "\033[?62;1;6c" : "\033[?1;2c";
+			const char *id = strcmp(termtype, "VT100") ? "\033[?62;1;6c" : "\033[?1;2c";
 
-			cterm_keys(&c, id, (long)strlen(id));
+			if (lat)
+				keys_add(id, (int)strlen(id));
+			else
+				cterm_keys(&c, id, (long)strlen(id));
 		}
 		while ((k = script.f ? script_read(kb, sizeof kb) : con_read(kb, sizeof kb)) > 0) {
 			q = script.f ? -1 : find_quit(kb, k);
@@ -1019,10 +1195,14 @@ static int login(dn_u16 node, const char *termtype)
 		}
 		if (k < 0 || quit)
 			break;
-		keys_feed(&c);
-		t = plat_ms();
-		cterm_tick(&c, (long)(t - last));
-		last = t;
+		if (lat) {
+			lat_feed();
+		} else {
+			keys_feed(&c);
+			t = plat_ms();
+			cterm_tick(&c, (long)(t - last));
+			last = t;
+		}
 		if (outlen)
 			show();         /* Reihenfolge wahren */
 	}
@@ -1032,10 +1212,11 @@ static int login(dn_u16 node, const char *termtype)
 	con_restore();
 	if (net_dead)
 		say(service ? "\nDNETD was stopped.\n" : "\nThe network card has stopped responding.\n");
-	else if (c.unbound || !ses.gone || ses.reason == 0)
+	else if (c.unbound || !ses.gone || ses.reason == 0 || (lat && ses.reason == LAT_R_USER))
 		say("\nSession ended.\n");
 	else {
-		say("\nSession ended: %s (%d).\n", reason_text(ses.reason), ses.reason);
+		say("\nSession ended: %s (%d).\n",
+		    lat ? lat_reason_text(ses.reason) : reason_text(ses.reason), ses.reason);
 		rc = 1;
 	}
 	if (script.failed)
@@ -1182,6 +1363,8 @@ static int usage(void)
 	       "  sidterm                  connect to the first node in the settings,\n"
 	       "                           set up on the first run\n"
 	       "  sidterm NAME             or AREA.NODE: connect to this node\n"
+	       "  sidterm /LAT SERVICE     connect by LAT, like a terminal server (or -l)\n"
+	       "  sidterm /LAT             list the LAT services\n"
 	       "  sidterm -e               set up again\n"
 	       "  sidterm -k               list the network cards\n"
 	       "  sidterm -s [SECONDS]     search for DECnet nodes (listens only)\n"
@@ -1203,7 +1386,7 @@ static int run(int argc, char **argv)
 	const char *termtype = "VT200";
 	dn_u16 node;
 	const char *wavfile = NULL;
-	int i, check = 0, mute = 0, own = 0;
+	int i, check = 0, mute = 0, own = 0, lat = 0;
 
 	load_cfg();
 	for (i = 1; i < argc && argv[i][0] == '-'; i++) {
@@ -1222,6 +1405,9 @@ static int run(int argc, char **argv)
 				return 1;
 			}
 			return scan(arg && atoi(arg) > 0 ? atoi(arg) : 45, 0) != 0;
+		case 'l':
+			lat = 1;
+			break;
 		case 'p':
 			check = 1;
 			break;
@@ -1271,7 +1457,11 @@ static int run(int argc, char **argv)
 			return usage();
 		}
 	}
-	if (argc - i > 1)
+	if (i < argc && same_name(argv[i], "/LAT")) {
+		lat = 1;
+		i++;
+	}
+	if (argc - i > 1 || (lat && check))
 		return usage();
 	if (logfile) {
 		net_note = note_core;
@@ -1279,6 +1469,24 @@ static int run(int argc, char **argv)
 	}
 	/* wer Adresse oder Karte angibt, will sie auch benutzen */
 	service = !own && net_service("SIDTERM");
+	if (lat) {
+		if (!service && !cfg.iface[0]) {
+			say("Which network card? Please use sidterm -i CARD /LAT, with a number from here:\n");
+			show_cards(list);
+			return 1;
+		}
+		if (i == argc)
+			return lat_list();
+		if (strlen(argv[i]) > LAT_NAMELEN) {
+			say("%s is too long for a LAT service.\n", argv[i]);
+			return 1;
+		}
+		if (sound_open(mute, wavfile)) {
+			say("%s: %s\n", wavfile, strerror(errno));
+			return 1;
+		}
+		return login(0, argv[i], termtype);
+	}
 	if (service && i == argc && !cfg.nhosts) {
 		say("Please name a node: sidterm NAME. To see the known ones: ncp SHOW KNOWN NODES\n");
 		return 1;
@@ -1297,7 +1505,7 @@ static int run(int argc, char **argv)
 		say("%s: %s\n", wavfile, strerror(errno));
 		return 1;
 	}
-	return login(node, termtype);
+	return login(node, NULL, termtype);
 }
 
 int main(int argc, char **argv)
