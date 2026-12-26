@@ -14,8 +14,8 @@ end node itself; nothing has to be installed on the VMS side.
   (`SHOW KNOWN NODES`, `COPY KNOWN NODES FROM`).
   Manual: [English](dnetd/README.txt), [Deutsch](dnetd/LIESMICH.txt)
 
-Tested with VAX/VMS 5.5-2H4 and Windows 11. The programs themselves speak
-German for now; the English manuals translate the questions of the first run.
+Tested with VAX/VMS 5.5-2H4 and Windows 11. The programs speak
+English; every manual exists in English and German.
 
 ## Before you start
 

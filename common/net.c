@@ -54,7 +54,7 @@ static void send_frame(void *ctx, const dn_u8 *dst, const dn_u8 *payload, unsign
 	if (net_frame)
 		net_frame(1, f, n);
 	if (eth_send(f, n) && net_note)
-		net_note("Senden misslungen");
+		net_note("sending failed");
 }
 
 static void *xalloc(void *ctx, unsigned n) { (void)ctx; return malloc(n); }
@@ -185,7 +185,7 @@ int net_service(const char *program)
 	if (!svc_wait(&info_come, 3000) && (svc_addr || !strcmp(program, "NCP")))
 		return 1;
 	if (info_come)
-		say("DNETD läuft, ist aber nicht bereit. Näheres zeigt: ncp SHOW EXECUTOR\n");
+		say("DNETD is running but not ready. For details: ncp SHOW EXECUTOR\n");
 	ipc_close(svc);
 	svc = NULL;
 	net_dead = 0;
@@ -231,9 +231,9 @@ int net_start(const char *iface, dn_u16 addr)
 		return 0;
 	snprintf(name, sizeof name, "SIDTERM-%s", dn_ntoa(addr));
 	if (plat_lock(name)) {
-		say("Die Adresse %s ist auf diesem PC schon in Gebrauch. Zwei Programme mit\n"
-		    "derselben Adresse würden sich gegenseitig trennen. Bitte mit -a eine andere\n"
-		    "freie Adresse nehmen oder den Dienst DNETD einrichten.\n", dn_ntoa(addr));
+		say("Address %s is already in use on this PC. Two programs with the same address\n"
+		    "would break each other's connections. Please use -a with another free\n"
+		    "address, or set up the DNETD service.\n", dn_ntoa(addr));
 		return -1;
 	}
 	if (eth_open(iface))

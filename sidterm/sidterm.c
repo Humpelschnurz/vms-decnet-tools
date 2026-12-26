@@ -23,7 +23,7 @@
 #include "sound.h"
 #include "decnet/cterm.h"
 
-#define VERSION   "0.12"
+#define VERSION   "0.13"
 #define CFGFILE   "sidterm.cfg"
 #define LOGFILE   "sidterm.log"
 #define MAXHOSTS  32
@@ -37,7 +37,6 @@ static struct {
 	int nhosts;
 } cfg;
 
-const int english = 0;
 static FILE *logfile;
 static int service;                     /* DNETD laeuft, die Karte bleibt ihm */
 
@@ -133,7 +132,7 @@ static int save_cfg(void)
 		say("%s: %s\n", CFGFILE, strerror(errno));
 		return -1;
 	}
-	fprintf(f, "# SIDTERM. Weitere Rechner: rechner NAME BEREICH.KNOTEN\n");
+	fprintf(f, "# SIDTERM. More nodes: rechner NAME AREA.NODE\n");
 	fprintf(f, "karte %s\nadresse %s\n", cfg.iface, dn_ntoa(cfg.addr));
 	for (i = 0; i < cfg.nhosts; i++)
 		fprintf(f, "rechner %s %s\n", cfg.hosts[i].name, dn_ntoa(cfg.hosts[i].addr));
@@ -195,9 +194,9 @@ static void scan_frame(const unsigned char *f, unsigned n)
 	if (n > p && (f[p] & 0x80))
 		p += f[p] & 0x7f;
 	if (n > p + 10 && (f[p] & 0x0f) == 0x0d)
-		what = "Endknoten";
+		what = "endnode";
 	else if (n > p + 10 && (f[p] & 0x0f) == 0x0b)
-		what = (f[p + 10] & 3) == 1 ? "Bereichsrouter" : "Router";
+		what = (f[p + 10] & 3) == 1 ? "area router" : "router";
 	say("  %-8s %02X-%02X-%02X-%02X-%02X-%02X  %s\n", dn_ntoa(a),
 	       m[0], m[1], m[2], m[3], m[4], m[5], what);
 }
@@ -211,7 +210,7 @@ static int scan(int seconds, dn_u16 until)
 
 	if (eth_open(cfg.iface))
 		return -1;
-	say("Lausche bis zu %d Sekunden auf DECnet-Rechner ...\n", seconds);
+	say("Listening for DECnet nodes for up to %d seconds ...\n", seconds);
 	nheard = largest = 0;
 	nframes = 0;
 	t0 = plat_ms();
@@ -229,13 +228,13 @@ static int scan(int seconds, dn_u16 until)
 	}
 	eth_close();
 	if (n < 0) {
-		say("Die Netzwerkkarte antwortet nicht mehr.\n");
+		say("The network card has stopped responding.\n");
 		return -1;
 	}
 	if (nheard)
-		say("%d gefunden, %lu Pakete, das größte mit %d Byte.\n", nheard, nframes, largest);
+		say("%d found, %lu packets, the largest %d bytes.\n", nheard, nframes, largest);
 	else
-		say("Keinen gefunden, %lu DECnet-Pakete.\n", nframes);
+		say("None found, %lu DECnet packets.\n", nframes);
 	return 0;
 }
 
@@ -255,7 +254,7 @@ static int show_cards(struct plat_if *list)
 	int i, n = eth_list(list, PLAT_MAXIF);
 
 	if (n == 0)
-		say("Keine Netzwerkkarte gefunden (fehlen Rechte?).\n");
+		say("No network card found (missing privileges?).\n");
 	for (i = 0; i < n; i++)
 		say("  %2d  %s\n", i + 1, list[i].text);
 	return n;
@@ -274,7 +273,7 @@ static int pick_card(const char *s)
 	}
 	n = eth_list(list, PLAT_MAXIF);
 	if (i < 1 || i > n) {
-		say("Karte %s gibt es nicht.\n", s);
+		say("There is no card %s.\n", s);
 		return -1;
 	}
 	strcpy(cfg.iface, list[i - 1].name);
@@ -287,40 +286,40 @@ static int setup(void)
 	char s[80], name[16];
 	dn_u16 host;
 
-	say("SIDTERM einrichten\n\nNetzwerkkarten:\n");
+	say("SIDTERM setup\n\nNetwork cards:\n");
 	if (show_cards(list) <= 0)
 		return -1;
 	do {
-		if (ask("Nummer der Karte im LAN der VAX: ", s, sizeof s))
+		if (ask("Number of the card in the LAN of the VAX: ", s, sizeof s))
 			return -1;
 	} while (!*s || pick_card(s));
 	say("\n");
 	if (scan(45, 0))
 		return -1;
-	say("\nDein PC braucht eine eigene, freie DECnet-Adresse im Bereich der VAX.\n"
-	       "Die Liste oben ist nicht vollständig: DECserver und Rechner, die gerade\n"
-	       "nicht laufen, fehlen darin.\n");
+	say("\nYour PC needs a free DECnet address of its own in the area of the VAX.\n"
+	       "The list above is not complete: DECservers and nodes that are not running\n"
+	       "now are missing.\n");
 	for (;;) {
-		if (ask("Adresse für diesen PC: ", s, sizeof s))
+		if (ask("Address for this PC: ", s, sizeof s))
 			return -1;
 		if (parse_addr(s, &cfg.addr))
-			say("Bitte als BEREICH.KNOTEN angeben, Bereich 1-63, Knoten 1-1023.\n");
+			say("Please enter AREA.NODE, area 1-63, node 1-1023.\n");
 		else if (was_heard(cfg.addr))
-			say("Die Adresse ist vergeben.\n");
+			say("That address is taken.\n");
 		else
 			break;
 	}
 	for (;;) {
-		if (ask("Adresse der VAX: ", s, sizeof s))
+		if (ask("Address of the VAX: ", s, sizeof s))
 			return -1;
 		if (parse_addr(s, &host))
-			say("Bitte als BEREICH.KNOTEN angeben.\n");
+			say("Please enter AREA.NODE.\n");
 		else if (host == cfg.addr)
-			say("Das ist die Adresse des PCs.\n");
+			say("That is the address of the PC.\n");
 		else
 			break;
 	}
-	if (ask("Name der VAX [VAX]: ", s, sizeof s))
+	if (ask("Name of the VAX [VAX]: ", s, sizeof s))
 		return -1;
 	if (sscanf(s, "%15s", name) != 1)
 		strcpy(name, "VAX");
@@ -329,7 +328,7 @@ static int setup(void)
 	cfg.hosts[0].addr = host;
 	if (save_cfg())
 		return -1;
-	say("Gespeichert in %s.\n\n", CFGFILE);
+	say("Saved in %s.\n\n", CFGFILE);
 	return 0;
 }
 
@@ -383,16 +382,16 @@ static struct dn_object handler = {
 static const char *reason_text(int r)
 {
 	switch (r) {
-	case 0:  return "von der Gegenstelle abgelehnt";
-	case 1:  return "dort sind keine Verbindungen mehr frei";
-	case 3:  return "der Rechner fährt herunter";
-	case 4:  return "dort gibt es kein CTERM (Objekt 42)";
-	case 6:  return "das Objekt ist ausgelastet";
-	case 34: return "Zugriff verweigert";
-	case 38: return "keine Antwort";
-	case 39: return "nicht erreichbar";
-	case 41: return "Verbindung verloren";
-	default: return "abgebrochen";
+	case 0:  return "rejected by the remote node";
+	case 1:  return "no free links at the remote node";
+	case 3:  return "the remote node is shutting down";
+	case 4:  return "no CTERM there (object 42)";
+	case 6:  return "the object is busy";
+	case 34: return "access denied";
+	case 38: return "no answer";
+	case 39: return "not reachable";
+	case 41: return "connection lost";
+	default: return "aborted";
 	}
 }
 
@@ -516,7 +515,7 @@ static int script_read(char *buf, unsigned max)
 		if (!script_found()) {
 			if (plat_ms() - script.since < script.limit)
 				return 0;
-			say("\nSKRIPT: \"%s\" kam nicht innerhalb von %lu Sekunden.\n", script.want,
+			say("\nSCRIPT: \"%s\" did not arrive within %lu seconds.\n", script.want,
 			    script.limit / 1000);
 			script.failed = 1;
 			return -1;
@@ -545,7 +544,7 @@ static int script_read(char *buf, unsigned max)
 			return (int)strlen(buf);
 		} else if (!strcmp(line, "geheim") && *arg) {
 			if (read_secret(arg, buf, max - 1)) {
-				say("\nSKRIPT: In %s steht nichts Lesbares.\n", arg);
+				say("\nSCRIPT: Nothing readable in %s.\n", arg);
 				script.failed = 1;
 				return -1;
 			}
@@ -556,7 +555,7 @@ static int script_read(char *buf, unsigned max)
 			int ch;
 
 			if (!t) {
-				say("\nSKRIPT: %s: %s\n", arg, strerror(errno));
+				say("\nSCRIPT: %s: %s\n", arg, strerror(errno));
 				script.failed = 1;
 				return -1;
 			}
@@ -578,7 +577,7 @@ static int script_read(char *buf, unsigned max)
 			if (n)
 				return (int)n;
 		} else {
-			say("\nSKRIPT: \"%s\" ist unbekannt oder unvollständig.\n", line);
+			say("\nSCRIPT: \"%s\" is unknown or incomplete.\n", line);
 			script.failed = 1;
 			return -1;
 		}
@@ -946,15 +945,15 @@ static int login(dn_u16 node, const char *termtype)
 		return 1;
 	if (node == net_addr()) {
 		net_stop();
-		say("Der PC und der Zielrechner haben dieselbe Adresse.\n");
+		say("The PC and the remote node have the same address.\n");
 		return 1;
 	}
-	say("%s%s, Verbindung zu %s ... Abbruch mit Strg-C\n", dn_ntoa(net_addr()),
-	    service ? " über DNETD" : "", dn_ntoa(node));
+	say("%s%s, connecting to %s ... Ctrl-C to cancel\n", dn_ntoa(net_addr()),
+	    service ? " via DNETD" : "", dn_ntoa(node));
 
 	if (link_open(node, CTERM_OBJECT)) {
 		if (!plat_stopped())
-			say("Keine Verbindung zu %s: %s (%d).\n", dn_ntoa(node), reason_text(ses.reason),
+			say("No connection to %s: %s (%d).\n", dn_ntoa(node), reason_text(ses.reason),
 			    ses.reason);
 		rc = 1;
 		goto done;
@@ -970,10 +969,10 @@ static int login(dn_u16 node, const char *termtype)
 	con_size(&c.width, &c.height);
 	cterm_init(&c);
 
-	say("Verbunden. Trennen mit Strg-F12 oder Strg-].\n");
+	say("Connected. Disconnect with Ctrl-F12 or Ctrl-].\n");
 	script.limit = 30000;
 	if (!script.f && con_raw()) {
-		say("Hier ist kein Terminalfenster.\n");
+		say("This is not a terminal window.\n");
 		rc = 1;
 		goto done;
 	}
@@ -1012,7 +1011,7 @@ static int login(dn_u16 node, const char *termtype)
 				keys.pos = keys.len;
 			if (k == 1 && kb[0] == 25)
 				sound_silence();
-			note("%d Zeichen von der Tastatur", k);
+			note("%d characters from the keyboard", k);
 			slow_flush();
 			keys_add(kb, k);
 			if (script.f)
@@ -1032,11 +1031,11 @@ static int login(dn_u16 node, const char *termtype)
 	sound_close();
 	con_restore();
 	if (net_dead)
-		say(service ? "\nDNETD wurde beendet.\n" : "\nDie Netzwerkkarte antwortet nicht mehr.\n");
+		say(service ? "\nDNETD was stopped.\n" : "\nThe network card has stopped responding.\n");
 	else if (c.unbound || !ses.gone || ses.reason == 0)
-		say("\nSitzung beendet.\n");
+		say("\nSession ended.\n");
 	else {
-		say("\nSitzung beendet: %s (%d).\n", reason_text(ses.reason), ses.reason);
+		say("\nSession ended: %s (%d).\n", reason_text(ses.reason), ses.reason);
 		rc = 1;
 	}
 	if (script.failed)
@@ -1084,24 +1083,24 @@ static int probe(dn_u16 node)
 	int hears = 0, silent;
 
 	dn_node_mac(mac, service ? net_addr() : cfg.addr);
-	say("1. Ist %s zu hören?\n", dn_ntoa(node));
+	say("1. Can %s be heard?\n", dn_ntoa(node));
 	if (service) {
 		dn_u16 a;
 
 		net_node(dn_ntoa(node), &a, &hears);
-		say(hears ? "Ja, DNETD hört ihn.\n" : "DNETD hört ihn zurzeit nicht.\n");
+		say(hears ? "Yes, DNETD hears it.\n" : "DNETD does not hear it at the moment.\n");
 	} else if (scan(60, node) || plat_stopped()) {
 		return 1;
 	} else {
 		hears = was_heard(node);
 	}
 	if (!service && was_heard(cfg.addr)) {
-		say("\nERGEBNIS: Die Adresse %s ist schon vergeben. Bitte eine andere nehmen.\n",
+		say("\nRESULT: Address %s is already taken. Please use another one.\n",
 		    dn_ntoa(cfg.addr));
 		return 1;
 	}
 
-	say("\n2. Antwortet %s? (PC sendet als %s, %02X-%02X-%02X-%02X-%02X-%02X)\n", dn_ntoa(node),
+	say("\n2. Does %s answer? (PC sends as %s, %02X-%02X-%02X-%02X-%02X-%02X)\n", dn_ntoa(node),
 	    dn_ntoa(service ? net_addr() : cfg.addr), mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 	if (net_start(cfg.iface, cfg.addr))
 		return 1;
@@ -1109,28 +1108,28 @@ static int probe(dn_u16 node)
 		/* 38 und 39 meldet der DECnet-Kern selbst, wenn nichts zurueckkommt */
 		silent = !ses.gone || ses.reason == 38 || ses.reason == 39;
 		if (!silent) {
-			say("Ja, lehnt den Echo-Test aber ab: %s (%d).\n", reason_text(ses.reason),
+			say("Yes, but it rejects the echo test: %s (%d).\n", reason_text(ses.reason),
 			    ses.reason);
-			say("\nERGEBNIS: DECnet geht in beide Richtungen. Große Pakete ließen sich\n"
-			    "nicht prüfen. Die Anmeldung kann trotzdem klappen.\n");
+			say("\nRESULT: DECnet works in both directions. Large packets could not be\n"
+			    "tested. Logging in may work all the same.\n");
 		} else if (hears)
-			say("Nein.\n\nERGEBNIS: Der PC hört die VAX, bekommt aber keine Antwort. Vermutlich\n"
-			    "lässt ein Gerät dazwischen (WLAN, VPN-Bridge, Switch mit Portschutz) die\n"
-			    "DECnet-MAC-Adresse des PCs nicht durch.\n");
+			say("No.\n\nRESULT: The PC hears the VAX but gets no answer. Probably a device\n"
+			    "in between (WLAN, VPN bridge, switch with port security) blocks the\n"
+			    "DECnet MAC address of the PC.\n");
 		else if (service)
-			say("Nein.\n\nERGEBNIS: Weder Hello noch Antwort. Welche Rechner DNETD hört, zeigt\n"
-			    "ncp SHOW ADJACENT NODES. Ist dort keiner, ist es wohl die falsche Karte.\n");
+			say("No.\n\nRESULT: Neither hello nor answer. To see which nodes DNETD hears, use\n"
+			    "ncp SHOW ADJACENT NODES. If there are none, it is probably the wrong card.\n");
 		else if (nframes)
-			say("Nein.\n\nERGEBNIS: DECnet anderer Rechner kommt an, %s aber nicht.\n"
-			    "Stimmt die Adresse, und läuft dort DECnet?\n", dn_ntoa(node));
+			say("No.\n\nRESULT: DECnet from other nodes arrives, but not from %s.\n"
+			    "Is the address right, and is DECnet running there?\n", dn_ntoa(node));
 		else
-			say("Nein.\n\nERGEBNIS: Auf dieser Karte ist gar kein DECnet zu hören. Entweder ist es\n"
-			    "die falsche Karte, oder ein Gerät dazwischen leitet nur IP weiter.\n");
+			say("No.\n\nRESULT: There is no DECnet at all on this card. Either it is the\n"
+			    "wrong card, or a device in between forwards only IP.\n");
 		link_close();
 		net_stop();
 		return silent;
 	}
-	say("Ja.\n\n3. Kommen auch große Pakete durch? Je %d Echos:\n", ROUNDS);
+	say("Yes.\n\n3. Do large packets get through? %d echoes each:\n", ROUNDS);
 	for (i = 0; i < sizeof sizes / sizeof sizes[0] && !lost && !plat_stopped(); i++) {
 		long ms, min = -1, max = 0;
 		unsigned r;
@@ -1152,23 +1151,23 @@ static int probe(dn_u16 node)
 				slow++;
 		}
 		if (lost)
-			say("  %4u Byte: kein Echo\n", sizes[i]);
+			say("  %4u bytes: no echo\n", sizes[i]);
 		else if (service)
-			say("  %4u Byte: %ld bis %ld ms\n", sizes[i], min, max);
+			say("  %4u bytes: %ld to %ld ms\n", sizes[i], min, max);
 		else
-			say("  %4u Byte: %ld bis %ld ms, größter Rahmen %u Byte\n", sizes[i], min, max,
+			say("  %4u bytes: %ld to %ld ms, largest frame %u bytes\n", sizes[i], min, max,
 			    net_maxframe);
 	}
 	if (!plat_stopped()) {
 		if (lost)
-			say("\nERGEBNIS: DECnet geht, Nachrichten mit %u Byte gehen aber verloren. Das spricht\n"
-			    "für eine zu kleine Paketgröße (MTU) oder starke Störungen auf der Strecke.\n",
+			say("\nRESULT: DECnet works, but messages of %u bytes get lost. This points to\n"
+			    "a packet size (MTU) that is too small or a badly disturbed path.\n",
 			    lost);
 		else if (slow)
-			say("\nERGEBNIS: DECnet geht, aber %u Echos brauchten auffällig lange.\n"
-			    "Auf der Strecke gehen vermutlich Pakete verloren.\n", slow);
+			say("\nRESULT: DECnet works, but %u echoes took unusually long.\n"
+			    "Packets are probably being lost on the way.\n", slow);
 		else
-			say("\nERGEBNIS: DECnet zur VAX geht einwandfrei.\n");
+			say("\nRESULT: DECnet to the VAX works perfectly.\n");
 	}
 	link_close();
 	net_stop();
@@ -1179,22 +1178,22 @@ static int probe(dn_u16 node)
 
 static int usage(void)
 {
-	say("SIDTERM " VERSION ", DECnet-Terminal\n\n"
-	       "  sidterm                  verbindet mit dem ersten eingetragenen Rechner,\n"
-	       "                           beim ersten Mal wird eingerichtet\n"
-	       "  sidterm NAME             oder BEREICH.KNOTEN: verbindet mit diesem Rechner\n"
-	       "  sidterm -e               neu einrichten\n"
-	       "  sidterm -k               Netzwerkkarten zeigen\n"
-	       "  sidterm -s [SEKUNDEN]    DECnet-Rechner im Netz suchen (nur zuhören)\n"
-	       "  sidterm -p [NAME]        prüft die Strecke und sagt, woran es scheitert\n\n"
-	       "Davor sind möglich:\n"
-	       "  -a BEREICH.KNOTEN        Adresse dieses PCs (dann ohne den Dienst DNETD)\n"
-	       "  -i KARTE                 Nummer aus -k oder Name (ebenso)\n"
-	       "  -t TYP                   gemeldeter Terminaltyp, sonst VT200\n"
-	       "  -x DATEI                 Skript statt Tastatur, siehe LIESMICH.TXT\n"
-	       "  -q                       ohne Ton\n"
-	       "  -w DATEI                 Ton zusätzlich als WAV-Datei aufnehmen\n"
-	       "  -v                       Ablauf in " LOGFILE " mitschreiben\n");
+	say("SIDTERM " VERSION ", DECnet terminal\n\n"
+	       "  sidterm                  connect to the first node in the settings,\n"
+	       "                           set up on the first run\n"
+	       "  sidterm NAME             or AREA.NODE: connect to this node\n"
+	       "  sidterm -e               set up again\n"
+	       "  sidterm -k               list the network cards\n"
+	       "  sidterm -s [SECONDS]     search for DECnet nodes (listens only)\n"
+	       "  sidterm -p [NAME]        check the path and say what is wrong\n\n"
+	       "Options before that:\n"
+	       "  -a AREA.NODE             address of this PC (then without the DNETD service)\n"
+	       "  -i CARD                  number from -k or name (likewise)\n"
+	       "  -t TYPE                  reported terminal type, default VT200\n"
+	       "  -x FILE                  script instead of keyboard, see README.TXT\n"
+	       "  -q                       without sound\n"
+	       "  -w FILE                  also record the sound as a WAV file\n"
+	       "  -v                       write a log to " LOGFILE "\n");
 	return 2;
 }
 
@@ -1219,7 +1218,7 @@ static int run(int argc, char **argv)
 			return setup() != 0;
 		case 's':
 			if (!cfg.iface[0]) {
-				say("Erst die Karte angeben: sidterm -i KARTE -s\n");
+				say("Please give the card first: sidterm -i CARD -s\n");
 				return 1;
 			}
 			return scan(arg && atoi(arg) > 0 ? atoi(arg) : 45, 0) != 0;
@@ -1281,7 +1280,7 @@ static int run(int argc, char **argv)
 	/* wer Adresse oder Karte angibt, will sie auch benutzen */
 	service = !own && net_service("SIDTERM");
 	if (service && i == argc && !cfg.nhosts) {
-		say("Bitte einen Rechner angeben: sidterm NAME. Bekannte zeigt: ncp SHOW KNOWN NODES\n");
+		say("Please name a node: sidterm NAME. To see the known ones: ncp SHOW KNOWN NODES\n");
 		return 1;
 	}
 	if (!service && (!cfg.iface[0] || !cfg.addr || (i == argc && !cfg.nhosts)) && setup())
@@ -1289,7 +1288,7 @@ static int run(int argc, char **argv)
 	if (i == argc)
 		node = cfg.hosts[0].addr;
 	else if (find_node(argv[i], &node)) {
-		say("Rechner %s ist nicht eingetragen.\n", argv[i]);
+		say("Unknown node %s.\n", argv[i]);
 		return 1;
 	}
 	if (check)

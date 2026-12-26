@@ -1,4 +1,4 @@
-DNCOPY 0.4 - copy files over DECnet
+DNCOPY 0.5 - copy files over DECnet
 ===================================
 
 Copies files between this PC and a VAX or Alpha running VMS, in both
@@ -6,7 +6,7 @@ directions, like COPY on VMS. Nothing has to be installed on the VMS side:
 FAL (object 17), which is part of DECnet, does the work there. On Windows
 DNCOPY needs Npcap (https://npcap.com/), just like SIDTERM.
 
-The program itself speaks German for now. German manual: LIESMICH.txt
+German manual: LIESMICH.txt
 
 Tested with VAX/VMS 5.5-2H4 and Windows 11. The Linux version has only been
 tested against a small imitation of FAL (dncopy/tests).
@@ -15,13 +15,8 @@ SETTING UP (once)
 
     dncopy -e
 
-  asks these questions and writes dncopy.cfg next to the program:
-
-  Nummer der Karte im LAN der VAX    number of the card in the LAN of the VAX
-  Freie Adresse für DNCOPY           a free DECnet address, AREA.NODE
-  Adresse der VAX                    address of the VAX, AREA.NODE
-  Name der VAX                       any name, used before the "::"
-  Benutzer auf der VAX               user name there, empty = ask every time
+  asks for the network card, the addresses and the user name and writes
+  dncopy.cfg next to the program.
 
   DNCOPY needs a DECnet address of its own that nobody else uses. Ask whoever
   hands out addresses in your network first. With the address of SIDTERM only
@@ -54,7 +49,7 @@ OPTIONS
   -i CARD     network card, number from -k or name
   -k          list the network cards
   -v FILE     write a log
-  -h          short help (in German)
+  -h          short help
 
 WHAT HAPPENS TO THE FILES
   Fetching  Text (records with carriage control) gets the line ends of the

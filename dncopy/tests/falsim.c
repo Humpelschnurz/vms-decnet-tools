@@ -25,7 +25,6 @@ struct state { struct file *cur; int block, rfm, rat, mrs; };
 #define cur   (ST->cur)
 #define block (ST->block)
 
-const int english = 1;
 void say(const char *f, ...) { (void)f; }
 static void tx(void *c, const dn_u8 *d, const dn_u8 *p, unsigned n)
 {

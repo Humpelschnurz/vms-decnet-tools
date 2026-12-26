@@ -1,4 +1,4 @@
-DNCOPY 0.4 - Dateien per DECnet kopieren
+DNCOPY 0.5 - Dateien per DECnet kopieren
 ========================================
 
 Kopiert zwischen diesem PC und der VAX, in beide Richtungen, wie COPY auf
@@ -21,6 +21,8 @@ Beispiele:
     dncopy VAX::[SMITH.BASIC]*.BAS d:\bas   mehrere holen
     dncopy INSTALL_9.COM VAX::               ins eigene Verzeichnis senden
     dncopy *.BAS VAX::[SMITH.BASIC]         mehrere senden
+
+Seit 0.5 sind alle Meldungen des Programms englisch.
 
 Nach dem Passwort fragt DNCOPY. Mit -w DATEI (oder der Zeile
 "passwortdatei DATEI" in dncopy.cfg) liest es das Passwort aus einer Datei.

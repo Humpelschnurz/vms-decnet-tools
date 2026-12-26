@@ -1,4 +1,4 @@
-SIDTERM 0.12 - DECnet-Terminal für Windows und Linux
+SIDTERM 0.13 - DECnet-Terminal für Windows und Linux
 ===================================================
 
 SIDTERM macht den PC zu einem DECnet-Phase-IV-Endknoten und meldet sich wie
@@ -12,6 +12,9 @@ ADRESSEN
   Bereich der VAX. Bitte vorher den fragen, der die Adressen im Netz vergibt:
   Eine doppelte Adresse trennt Verbindungen und stört den anderen Rechner.
   Unten stehen dafür die Platzhalter PC-ADRESSE und VAX-ADRESSE.
+
+NEU IN 0.13
+  Alle Meldungen des Programms sind jetzt englisch.
 
 NEU IN 0.12
   Läuft der Dienst DNETD, benutzt SIDTERM dessen Adresse und Knotennamen.

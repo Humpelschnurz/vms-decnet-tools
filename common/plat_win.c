@@ -84,7 +84,7 @@ static int load_pcap(void)
 	}
 	m = LoadLibraryA("wpcap.dll");
 	if (!m) {
-		say(TR("Npcap fehlt. Bitte von https://npcap.com/ installieren.\n", "Npcap is missing. Please install it from https://npcap.com/.\n"));
+		say("Npcap is missing. Please install it from https://npcap.com/.\n");
 		return -1;
 	}
 #define GET(v, s) get_proc(m, s, &(v), sizeof (v))
@@ -94,7 +94,7 @@ static int load_pcap(void)
 	    !GET(p_sendpacket, "pcap_sendpacket") || !GET(p_compile, "pcap_compile") ||
 	    !GET(p_setfilter, "pcap_setfilter") || !GET(p_freecode, "pcap_freecode") ||
 	    !GET(p_datalink, "pcap_datalink") || !GET(p_geterr, "pcap_geterr")) {
-		say(TR("wpcap.dll ist zu alt. Bitte Npcap von https://npcap.com/ installieren.\n", "wpcap.dll is too old. Please install Npcap from https://npcap.com/.\n"));
+		say("wpcap.dll is too old. Please install Npcap from https://npcap.com/.\n");
 		return -1;
 	}
 	/* Wine hat fuer diese beiden nur Attrappen, die das Programm abbrechen */
@@ -117,7 +117,7 @@ int eth_list(struct plat_if *list, int max)
 	if (load_pcap())
 		return -1;
 	if (p_findalldevs(&all, err) < 0) {
-		say(TR("Netzwerkkarten: %s\n", "Network cards: %s\n"), err);
+		say("Network cards: %s\n", err);
 		return -1;
 	}
 	for (d = all; d && n < max; d = d->next) {
@@ -147,11 +147,11 @@ int eth_open(const char *name)
 		return -1;
 	pc = p_open_live(name, 65535, 1, 10, err);
 	if (!pc) {
-		say(TR("Netzwerkkarte: %s\n", "Network card: %s\n"), err);
+		say("Network card: %s\n", err);
 		return -1;
 	}
 	if (p_datalink(pc) != 1) {
-		say(TR("Diese Karte liefert kein Ethernet.\n", "This card does not provide Ethernet.\n"));
+		say("This card does not provide Ethernet.\n");
 		eth_close();
 		return -1;
 	}
@@ -162,7 +162,7 @@ int eth_open(const char *name)
 	if (p_setmintocopy)
 		p_setmintocopy(pc, 0);          /* jeden Rahmen sofort melden */
 	if (p_setnonblock(pc, 1, err) < 0) {
-		say(TR("Netzwerkkarte: %s\n", "Network card: %s\n"), err);
+		say("Network card: %s\n", err);
 		eth_close();
 		return -1;
 	}
@@ -240,7 +240,7 @@ int con_raw(void)
 	    !SetConsoleMode(hin, ENABLE_EXTENDED_FLAGS | (in_mode & ENABLE_QUICK_EDIT_MODE))) {
 		SetConsoleMode(hout, out_mode);
 		SetConsoleMode(hin, in_mode);
-		say("Diese Konsole kann keine VT-Steuerfolgen (Windows 10 oder neuer nötig).\n");
+		say("This console does not support VT sequences (needs Windows 10 or later).\n");
 		return -1;
 	}
 	raw = 1;
@@ -323,7 +323,7 @@ void con_pause(void)
 	DWORD ids[2];
 
 	if (GetConsoleProcessList(ids, 2) == 1) {
-		say(TR("\nWeiter mit der Eingabetaste.", "\nPress Enter to continue."));
+		say("\nPress Enter to continue.");
 		getchar();
 	}
 }

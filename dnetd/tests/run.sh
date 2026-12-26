@@ -14,7 +14,7 @@ N=./ncp
 $N SHOW KNOWN NODES > o; ok 'ohne DNETD' '[ $? = 1 ] && grep -q "not running" o'
 start
 echo GEHEIM > pw
-./dncopy -d SIM:: < /dev/null > o; ok 'nicht eingerichtet' '[ $? = 2 ] && grep -q "nicht bereit" o'
+./dncopy -d SIM:: < /dev/null > o; ok 'nicht eingerichtet' '[ $? = 2 ] && grep -q "not ready" o'
 $N SET EXECUTOR ADDRESS 1.3 NAME PC > o; ok 'Adresse' '[ $? = 0 ]'
 $N SET LINE $($N SHOW KNOWN LINES | awk '$2=="dnd0"{print $1}') > o; ok 'Karte' '[ $? = 0 ]'
 $N SH EX > o; ok 'Executor' 'grep -q "= 1.3 (PC)" o && grep -Eq "State += on" o'
@@ -33,7 +33,7 @@ $N COPY KNOWN NODES FROM SIM USER FALSCH PASSWORD X > o; ok 'NML lehnt ab' '[ $?
 $N COPY KNOWN NODES FROM SIM > o; ok 'COPY KNOWN NODES' '[ $? = 0 ] && grep -q "^999 nodes received" o'
 ok 'eigener Name bleibt' '$N SH EX | grep -q "1.3 (PC)"'
 ok 'Namen da' '$N SH KN NO | grep -q "1.1000 (N999)" && $N SH NO ALPHA | grep -q 1.2'
-./sidterm -p SIM > o; ok 'SIDTERM ueber den Dienst' '[ $? = 0 ] && grep -q einwandfrei o'
+./sidterm -p SIM > o; ok 'SIDTERM ueber den Dienst' '[ $? = 0 ] && grep -q perfectly o'
 ./sidterm NIX > o; ok 'SIDTERM, Name unbekannt' '[ $? = 1 ]'
 # mehrere Programme zugleich ueber die eine Adresse
 D1="./dncopy -u TEST -w pw"

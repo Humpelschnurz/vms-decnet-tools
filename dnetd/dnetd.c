@@ -36,7 +36,6 @@ static int running;                     /* dn_init ist gelaufen */
 static unsigned long last_tick, last_try;
 static int told;                        /* Fehler der Karte steht schon im Protokoll */
 static int quiet;
-const int english = 1;
 static FILE *logfile;                   /* NULL = Bildschirm */
 static volatile int service_stop;
 

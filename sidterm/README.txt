@@ -1,4 +1,4 @@
-SIDTERM 0.12 - DECnet terminal for Windows and Linux
+SIDTERM 0.13 - DECnet terminal for Windows and Linux
 ====================================================
 
 SIDTERM turns your PC into a DECnet Phase IV end node and logs in to a VAX
@@ -6,8 +6,7 @@ or Alpha running VMS the way SET HOST does (CTERM). Nothing has to be
 installed on the VMS side. Programs on the VAX can play SID sound through
 the speakers of the PC.
 
-The program itself speaks German for now. The questions of the first run are
-translated below. German manual: LIESMICH.txt
+German manual: LIESMICH.txt
 
 Tested with VAX/VMS 5.5-2H4 and Windows 11.
 
@@ -47,13 +46,11 @@ LINUX (once: chmod +x sidterm)
   Sound needs aplay (package alsa-utils), pw-cat or pacat.
 
 THE FIRST RUN ASKS
-  Nummer der Karte im LAN der VAX    number of the card in the LAN of the VAX
-  (then SIDTERM listens for 45 seconds and lists the DECnet nodes it hears)
-  Adresse für diesen PC              address for this PC, AREA.NODE
-  Adresse der VAX                    address of the VAX, AREA.NODE
-  Name der VAX [VAX]                 any name, Return for "VAX"
-  "Die Adresse ist vergeben" means the address is taken. The list is not
-  complete: nodes that are switched off and DECservers are missing.
+  - the number of the card in the LAN of the VAX; then SIDTERM listens for
+    45 seconds and lists the DECnet nodes it hears
+  - an address for this PC, AREA.NODE. The list is not complete: nodes that
+    are switched off and DECservers are missing.
+  - the address of the VAX, and any name for it (Return for "VAX")
   The settings are kept in sidterm.cfg in the current folder. Add more nodes
   there as lines "rechner NAME AREA.NODE", then use "sidterm NAME".
 
@@ -63,7 +60,7 @@ OPTIONS
   sidterm -e               set up again
   sidterm -k               list the network cards
   sidterm -s [SECONDS]     listen for DECnet nodes, sends nothing
-  sidterm -p [NAME]        check the path and say what is wrong (in German)
+  sidterm -p [NAME]        check the path and say what is wrong
   Before these you can give:
   -a AREA.NODE             address of this PC
   -i CARD                  number from -k, or name

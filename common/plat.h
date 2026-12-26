@@ -24,9 +24,6 @@ int  eth_recv(unsigned char *frame, unsigned max);
 void eth_close(void);
 
 void say(const char *fmt, ...);          /* Meldung an den Benutzer */
-/* Sprache der Meldungen von hier, legt jedes Programm fest */
-extern const int english;
-#define TR(de, en) (english ? (en) : (de))
 
 /* Terminal */
 void con_init(void);                    /* Zeichensatz, vor jeder Ausgabe */
