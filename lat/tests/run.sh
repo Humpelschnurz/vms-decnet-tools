@@ -35,11 +35,14 @@ sim TESTVAX; sleep .3
 a=$(date +%s%N); $L -v -x s1 /LAT testvax > o; r=$?; b=$(date +%s%N)
 ok 'Sitzung ohne DNETD' '[ $r = 0 ] && grep -q "Session ended" o'
 ok 'alle Zeilen' '[ $(ganz) = 400 ]'
+ok 'nichts verloren' '! grep -q "$(printf "\007")" o'
 ok 'XOFF haelt an' '[ $(((b-a)/1000000)) -gt 2000 ]'
 ok 'kein XOFF und kein Ton im Text' '! grep -qP "\x13|\x11|S@" o'
 grep -q "ton:" sidterm.log; ok 'Ton erkannt' '[ $? = 0 ]'
 sim TESTVAX 7; sleep .3
-$L -x s1 -l TESTVAX > o; ok 'jeder 7. Rahmen verloren' '[ $? = 0 ] && [ $(ganz) = 400 ]'
+# jede Wiederholung kostet 250 ms, daher weniger Zeilen
+head -40 lang.txt > kurz.txt; sed 's/lang.txt/kurz.txt/;s/zeile 400/zeile 40/' s1 > s7
+$L -x s7 -l TESTVAX > o; ok 'jeder 7. Rahmen verloren' '[ $? = 0 ] && [ $(ganz) = 40 ]'
 sim TESTVAX; sleep .3
 ./dnetd -c d.cfg > d.log 2>&1 & D=$!; sleep .5
 ./ncp SET EXECUTOR ADDRESS 1.3 NAME MEINPC > /dev/null; ./ncp SET LINE $(./ncp SHOW KNOWN LINES | awk '$2=="lat0"{print $1}') > o

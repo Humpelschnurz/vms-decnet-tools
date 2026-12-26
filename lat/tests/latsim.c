@@ -21,6 +21,9 @@ static unsigned long count;
 
 #define MAX (LAT_MAXCIRC * LAT_MAXSESS)
 static struct {
+	char ahead[78];                 /* Eingabepuffer wie bei VMS */
+	unsigned na;
+	unsigned long read;
 	char line[64];
 	unsigned n, len, pos;
 	char out[70000];
@@ -79,15 +82,28 @@ static void incoming(void *ctx, int i, const char *node, const char *port)
 
 static void data(void *ctx, int i, const unsigned char *b, unsigned n)
 {
+	(void)ctx;
+	for (; n; n--, b++)
+		if (s[i].na < sizeof s[i].ahead)
+			s[i].ahead[s[i].na++] = (char)*b;
+		else
+			put(i, "\007", 1);     /* verloren */
+}
+
+/* das Programm liest: hoechstens eine Zeile */
+static void input(int i)
+{
+	const char *b = s[i].ahead, *e = memchr(b, '\r', s[i].na), *rest;
+	unsigned n = e ? (unsigned)(e - b) + 1 : s[i].na, left = s[i].na - n;
 	static const char tone[] = "\033_S@00000F180E1005110609180F0411\033\\";
 	char t[100];
 
-	(void)ctx;
+	rest = b + n;
 	for (; n; n--, b++) {
 		if (*b != '\r') {
 			if (s[i].n < sizeof s[i].line - 1)
-				s[i].line[s[i].n++] = (char)*b;
-			put(i, (const char *)b, 1);
+				s[i].line[s[i].n++] = *b;
+			put(i, b, 1);
 			continue;
 		}
 		s[i].line[s[i].n] = 0;
@@ -103,6 +119,8 @@ static void data(void *ctx, int i, const unsigned char *b, unsigned n)
 			s[i].bye = 1;
 		put(i, t, (unsigned)sprintf(t, "\r\n<%s>\r\n", s[i].line));
 	}
+	memmove(s[i].ahead, rest, left);
+	s[i].na = left;
 }
 
 static void event(void *ctx, int i, int ev, int reason)
@@ -147,6 +165,10 @@ int main(int argc, char **argv)
 			offered = t;
 		}
 		for (i = 0; i < MAX; i++) {
+			if (s[i].na && t - s[i].read >= 10) {
+				input(i);
+				s[i].read = t;
+			}
 			if (s[i].xon && (long)(t - s[i].xon) >= 0) {
 				s[i].xon = 0;
 				put(i, "\021", 1);

@@ -1,4 +1,4 @@
-SIDTERM 0.14 - DECnet- und LAT-Terminal für Windows und Linux
+SIDTERM 0.15 - DECnet- und LAT-Terminal für Windows und Linux
 =============================================================
 
 SIDTERM macht den PC zu einem DECnet-Phase-IV-Endknoten und meldet sich wie
@@ -98,7 +98,8 @@ LAT
   sidterm.cfg gehört die Karte dazu: sidterm -i KARTE /LAT DIENST
   Optionen wie -x, -q und -w gehen auch mit LAT, sie stehen vor /LAT.
   LAT benutzt die normale Adresse der Karte, deshalb kann es auch über WLAN
-  gehen. Dienste mit Passwort und Drucker kann SIDTERM nicht.
+  gehen. Eingefügten langen Text schickt SIDTERM stückweise, jeweils nach dem
+  Echo, weil VMS zu schnelle Eingaben verwirft. Dienste mit Passwort und Drucker kann SIDTERM nicht.
 
 LINUX (vorher einmal: chmod +x sidterm)
   sudo ./sidterm -k

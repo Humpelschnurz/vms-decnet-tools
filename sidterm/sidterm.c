@@ -26,7 +26,7 @@
 #include "decnet/cterm.h"
 #include "lat/lat.h"
 
-#define VERSION   "0.14"
+#define VERSION   "0.15"
 #define CFGFILE   "sidterm.cfg"
 #define LOGFILE   "sidterm.log"
 #define MAXHOSTS  32
@@ -963,6 +963,53 @@ static void keys_feed(struct cterm *c)
 static int lat_held;                    /* die VAX hat mit XOFF angehalten */
 static unsigned long lat_heldat;
 
+/* Der Eingabepuffer von VMS fasst 78 Zeichen, und ohne SET TERMINAL/HOSTSYNC
+   gehen weitere verloren, ohne dass XOFF kommt. Langer Text geht deshalb in
+   Stuecken hinaus, das naechste erst nach dem Echo des vorigen. */
+#define PIECE     40
+#define TYPED     20            /* so wenig passt immer noch dazu */
+#define NOECHO_MS 2000          /* ohne Echo (Passwort) geht es dann weiter */
+
+static struct {
+	char want[PIECE];               /* erwartetes Echo ohne Leerraum */
+	unsigned len, seen;
+	int esc;                        /* in einer Steuerfolge */
+	unsigned long since;
+} echoed;
+
+static void echo_want(const char *p, unsigned n)
+{
+	echoed.len = echoed.seen = 0;
+	echoed.since = plat_ms();
+	for (; n; n--, p++)
+		if ((unsigned char)*p > ' ' || *p == '\r')
+			echoed.want[echoed.len++] = *p;
+}
+
+/* Steuerfolgen, Leerraum und Zeilenumbrueche im Echo zaehlen nicht */
+static void echo_see(char ch)
+{
+	unsigned char c = (unsigned char)ch;
+
+	if (c == 033) {
+		echoed.esc = 1;
+		return;
+	}
+	if (echoed.esc) {
+		if (echoed.esc == 1)
+			echoed.esc = ch == '[' ? 2 : 0;
+		else if (c >= 0x40)
+			echoed.esc = 0;
+		return;
+	}
+	if (echoed.seen == echoed.len || (c <= ' ' && ch != echoed.want[echoed.seen]))
+		return;
+	if (ch != echoed.want[echoed.seen])
+		echoed.seen = 0;
+	if (ch == echoed.want[echoed.seen])
+		echoed.seen++;
+}
+
 /* Der Rechner liefert den fertigen Bildschirminhalt. XOFF und XON gelten dem
    Terminalserver, also uns: Sein Eingabepuffer ist voll. */
 static void lat_net(const unsigned char *p, unsigned n)
@@ -974,22 +1021,32 @@ static void lat_net(const unsigned char *p, unsigned n)
 		} else if (*p == 0x11) {
 			lat_held = 0;
 		} else {
+			echo_see((char)*p);
 			term_write(NULL, (const char *)p, 1);
 		}
 }
 
 static void lat_feed(void)
 {
-	size_t n = keys.len - keys.pos;
+	size_t n = keys.len - keys.pos, i;
+	const char *p = keys.p + keys.pos;
 
 	/* ein verlorenes XON soll die Tastatur nicht fuer immer sperren */
 	if (lat_held && plat_ms() - lat_heldat > 10000)
 		lat_held = 0;
 	if (!n || lat_held || !ses.link || net_pending(ses.link))
 		return;
-	if (n > NET_LATCHUNK)
-		n = NET_LATCHUNK;
-	if (!net_send(ses.link, (unsigned char *)keys.p + keys.pos, (unsigned)n))
+	if (n > TYPED) {
+		if (echoed.seen < echoed.len && plat_ms() - echoed.since < NOECHO_MS)
+			return;
+		if (n > PIECE)
+			n = PIECE;
+		for (i = 0; i < n; i++)
+			if (p[i] == '\r')
+				n = i + 1;
+		echo_want(p, (unsigned)n);
+	}
+	if (!net_send(ses.link, (const unsigned char *)p, (unsigned)n))
 		keys.pos += n;
 }
 

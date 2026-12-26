@@ -1,4 +1,4 @@
-SIDTERM 0.14 - DECnet and LAT terminal for Windows and Linux
+SIDTERM 0.15 - DECnet and LAT terminal for Windows and Linux
 ============================================================
 
 SIDTERM turns your PC into a DECnet Phase IV end node and logs in to a VAX
@@ -52,6 +52,8 @@ LAT (0.14 or later)
   give the card if there is no sidterm.cfg: sidterm -i CARD /LAT SERVICE
   Options such as -x, -q and -w work with LAT, too; they go before /LAT.
   SIDTERM sends LAT with the normal address of the card, so WLAN may work.
+  Long pasted text is sent piece by piece, each after the echo of the last,
+  because VMS drops input that comes too fast.
   Services with a password and connections to printers are not supported.
 
 LINUX (once: chmod +x sidterm)
