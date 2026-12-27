@@ -418,6 +418,10 @@ static void show_executor(void)
 		;
 	out("Line                     = %s", !cfg.iface[0] ? "(none, use SET LINE)" :
 	    i < n ? cards[i].text : cfg.iface);
+	if (card_ok && last_heard)
+		out("Last frame received      = %lu s ago", (plat_ms() - last_heard) / 1000);
+	else if (card_ok)
+		out("Last frame received      = none since the line was opened");
 	if (card_ok)
 		out("Designated router        = %s", r ? node_text(r) : "(none heard)");
 	out("Active links             = %d", active_links(0));

@@ -62,6 +62,9 @@ $D1 -d SIM:: > o; ok 'DNCOPY nach Neustart' '[ $? = 0 ]'
 # Karte weg und wieder da
 ip link set dnd0 down; sleep 1; ip link set dnd0 up; sleep 6
 $D1 -d SIM:: > o; ok 'Karte kurz weg' '[ $? = 0 ]'
+# Rechner schlaeft: ein langer Stillstand wie nach dem Ruhezustand
+kill -STOP $D; sleep 11; kill -CONT $D; sleep 1
+ok 'nach dem Schlaf' 'grep -q asleep d.log && ./dncopy -u TEST -w pw -d SIM:: > o'
 $D1 gross.bin SIM:: > o1 2>&1 & k=$!; sleep .3; kill $D; wait $k; ok 'DNETD endet mittendrin' '[ $? = 1 ]'
 [ $bad = 0 ] || { tail -20 d.log; cat o; }
 exit $bad
