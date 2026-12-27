@@ -24,20 +24,23 @@
 
 #define MAXADJ     1024
 #define RETRY_MS   5000UL               /* Netzwerkkarte erneut oeffnen */
+#define SILENCE_MS 60000UL              /* so lange nichts gehoert: Karte neu oeffnen */
+#define SLEPT_MS   10000UL              /* so lange nicht gelaufen: der Rechner schlief */
 #define MAXQUEUE   (8UL << 20)          /* so viel darf ein Programm liegen lassen */
 #define MAXUNACKED 64                   /* Segmente, danach muss es warten */
 
 struct client *clients;
 struct adjacent adj[MAXADJ];
 int nadj, card_ok, lat_ok;
-unsigned long frames_in, frames_out;
+unsigned long frames_in, frames_out, last_heard;
 
 static unsigned char mymac[6];          /* DECnet */
 static unsigned char cardmac[6];        /* LAT */
 static unsigned long lat_since, lat_last;
 static int running;                     /* dn_init ist gelaufen */
-static unsigned long last_tick, last_try;
+static unsigned long last_tick, last_try, last_poll, opened;
 static int told;                        /* Fehler der Karte steht schon im Protokoll */
+static int deaf;                        /* Stille steht schon im Protokoll */
 static int quiet;
 static FILE *logfile;                   /* NULL = Bildschirm */
 static volatile int service_stop;
@@ -132,10 +135,13 @@ static void card_open(void)
 		card_ok = 1;
 	quiet = 0;
 	told = !card_ok;
-	if (card_ok)
+	if (!card_ok)
+		return;
+	opened = plat_ms();
+	last_heard = 0;
+	if (!deaf)
 		say("Line is on, DECnet address %s\n", dn_ntoa(cfg.addr));
-	if (card_ok)
-		lat_begin();
+	lat_begin();
 }
 
 void net_restart(void)
@@ -149,7 +155,7 @@ void net_restart(void)
 	lat_ok = 0;
 	if (card_ok)
 		eth_close();
-	running = card_ok = told = nadj = 0;
+	running = card_ok = told = deaf = nadj = 0;
 	frames_in = frames_out = 0;
 	if (!cfg.addr)
 		return;
@@ -163,7 +169,7 @@ void net_restart(void)
 	dn_init(&env, cfg.addr);
 	dn_seed_links((dn_u16)(time(NULL) ^ (plat_ms() << 4)));
 	running = 1;
-	last_tick = plat_ms();
+	last_tick = last_poll = plat_ms();
 	card_open();
 }
 
@@ -233,6 +239,27 @@ static void forget(void)
 			i++;
 }
 
+/* Nach Ruhezustand oder Netzwechsel kann der Zugang zur Karte tot sein, ohne
+   dass Npcap einen Fehler meldet: es kommt nur nichts mehr. Hellos kommen alle
+   15 Sekunden, lange Stille ist also verdaechtig. Verbindungen bleiben. */
+static void card_check(unsigned long t)
+{
+	int slept = t - last_poll > SLEPT_MS;
+
+	last_poll = t;
+	if (!card_ok || (!slept && t - (last_heard ? last_heard : opened) < SILENCE_MS))
+		return;
+	if (slept)
+		say("The computer was asleep, reopening the line.\n");
+	else if (!deaf)
+		say("Nothing heard for %lu seconds, reopening the line until something is.\n",
+		    SILENCE_MS / 1000);
+	deaf = !slept;
+	eth_close();
+	card_ok = 0;
+	card_open();
+}
+
 static void net_poll(void)
 {
 	unsigned char f[ETH_MAXFRAME];
@@ -241,8 +268,14 @@ static void net_poll(void)
 
 	if (!running)
 		return;
+	card_check(t);
 	/* hoechstens so viele am Stueck, damit die Programme drankommen */
 	for (i = 0; card_ok && i < 200 && (n = eth_recv(f, sizeof f)) > 0; i++) {
+		last_heard = t ? t : 1;
+		if (deaf) {
+			deaf = 0;
+			say("The line is working again.\n");
+		}
 		if (f[13] == (LAT_ETHERTYPE & 0xff)) {
 			if (lat_ok && ((f[0] & 1) || !memcmp(f, cardmac, 6)))
 				lat_input(f + 6, f, f + 14, (unsigned)n - 14);
@@ -805,7 +838,7 @@ done:
 
 static void find_files(int service)
 {
-	char dir[300], name[400];
+	char dir[300], name[400], old[400];
 
 	data_dir(dir, sizeof dir);
 	CreateDirectoryA(dir, NULL);
@@ -813,6 +846,8 @@ static void find_files(int service)
 		snprintf(cfgname, sizeof cfgname, "%s\\dnetd.cfg", dir);
 	if (service) {
 		snprintf(name, sizeof name, "%s\\dnetd.log", dir);
+		snprintf(old, sizeof old, "%s\\dnetd.old", dir);
+		MoveFileExA(name, old, MOVEFILE_REPLACE_EXISTING);
 		logfile = fopen(name, "w");
 	}
 }

@@ -9,7 +9,7 @@
 #include "ipc.h"
 #include "decnet/dn.h"
 
-#define VERSION "0.4"
+#define VERSION "0.5"
 
 /* ein Programm, das DNETD benutzt */
 struct client {
@@ -42,6 +42,7 @@ extern struct adjacent adj[];
 extern int nadj;
 extern int card_ok, lat_ok;
 extern unsigned long frames_in, frames_out;
+extern unsigned long last_heard;        /* plat_ms, 0 = seit dem Oeffnen der Karte nichts */
 
 /* Einstellungen und Knoten, stehen in cfgname */
 extern struct config {
