@@ -141,8 +141,9 @@ int eth_list(struct plat_if *list, int max)
 	return n;
 }
 
-/* Npcap nennt die Karte \Device\NPF_{GUID}, Windows {GUID} */
-int eth_mac(const char *name, unsigned char *mac)
+/* Adresse der Karte und ob sie Verbindung hat, 0 = gut.
+   Npcap nennt die Karte \Device\NPF_{GUID}, Windows {GUID} */
+static int adapter(const char *name, unsigned char *mac, int *up)
 {
 	const char *guid = strchr(name, '{');
 	IP_ADAPTER_ADDRESSES *all, *a;
@@ -164,11 +165,27 @@ int eth_mac(const char *name, unsigned char *mac)
 	for (a = all; a; a = a->Next)
 		if (!_stricmp(a->AdapterName, guid) && a->PhysicalAddressLength == 6) {
 			memcpy(mac, a->PhysicalAddress, 6);
+			*up = a->OperStatus == IfOperStatusUp;
 			rc = 0;
 			break;
 		}
 	free(all);
 	return rc;
+}
+
+int eth_mac(const char *name, unsigned char *mac)
+{
+	int up;
+
+	return adapter(name, mac, &up);
+}
+
+int eth_link(const char *name)
+{
+	unsigned char mac[6];
+	int up;
+
+	return adapter(name, mac, &up) ? -1 : up;
 }
 
 int eth_open(const char *name, int protos)

@@ -25,7 +25,9 @@
 #define MAXADJ     1024
 #define RETRY_MS   5000UL               /* Netzwerkkarte erneut oeffnen */
 #define SILENCE_MS 60000UL              /* so lange nichts gehoert: Karte neu oeffnen */
+#define LINK_MS    2000UL               /* so oft nach dem Kabel sehen */
 #define SLEPT_MS   10000UL              /* so lange nicht gelaufen: der Rechner schlief */
+#define MAXLOG     500000L              /* beim Start, dann wird dnetd.log zu dnetd.old */
 #define MAXQUEUE   (8UL << 20)          /* so viel darf ein Programm liegen lassen */
 #define MAXUNACKED 64                   /* Segmente, danach muss es warten */
 
@@ -38,7 +40,8 @@ static unsigned char mymac[6];          /* DECnet */
 static unsigned char cardmac[6];        /* LAT */
 static unsigned long lat_since, lat_last;
 static int running;                     /* dn_init ist gelaufen */
-static unsigned long last_tick, last_try, last_poll, opened;
+static unsigned long last_tick, last_try, last_poll, last_link, opened;
+static int linked;                      /* wie eth_link */
 static int told;                        /* Fehler der Karte steht schon im Protokoll */
 static int deaf;                        /* Stille steht schon im Protokoll */
 static int quiet;
@@ -156,6 +159,7 @@ void net_restart(void)
 	if (card_ok)
 		eth_close();
 	running = card_ok = told = deaf = nadj = 0;
+	linked = -1;
 	frames_in = frames_out = 0;
 	if (!cfg.addr)
 		return;
@@ -240,21 +244,34 @@ static void forget(void)
 }
 
 /* Nach Ruhezustand oder Netzwechsel kann der Zugang zur Karte tot sein, ohne
-   dass Npcap einen Fehler meldet: es kommt nur nichts mehr. Hellos kommen alle
-   15 Sekunden, lange Stille ist also verdaechtig. Verbindungen bleiben. */
+   dass Npcap einen Fehler meldet: es kommt nur nichts mehr. Setzt der Treiber
+   die Karte zurueck, waehrend sie offen ist, etwa nach dem Einschalten, ist
+   der Empfang fremder Adressen (promiscuous) wieder aus. Daher neu oeffnen,
+   sobald das Kabel Verbindung bekommt. Hellos kommen alle 15 Sekunden, lange
+   Stille ist also auch verdaechtig. Verbindungen bleiben. */
 static void card_check(unsigned long t)
 {
-	int slept = t - last_poll > SLEPT_MS;
+	int slept = t - last_poll > SLEPT_MS, came = 0, now;
 
 	last_poll = t;
-	if (!card_ok || (!slept && t - (last_heard ? last_heard : opened) < SILENCE_MS))
+	if (cfg.iface[0] && (linked < 0 || t - last_link >= LINK_MS)) {
+		last_link = t;
+		now = eth_link(cfg.iface);
+		if (!now && linked)
+			say("The network card has no link (cable, switch).\n");
+		came = now == 1 && !linked;
+		linked = now;
+	}
+	if (came)
+		say("The network card has a link again%s.\n", card_ok ? ", reopening the line" : "");
+	if (!card_ok || (!slept && !came && t - (last_heard ? last_heard : opened) < SILENCE_MS))
 		return;
 	if (slept)
 		say("The computer was asleep, reopening the line.\n");
-	else if (!deaf)
+	else if (!came && !deaf)
 		say("Nothing heard for %lu seconds, reopening the line until something is.\n",
 		    SILENCE_MS / 1000);
-	deaf = !slept;
+	deaf = !slept && !came;
 	eth_close();
 	card_ok = 0;
 	card_open();
@@ -271,10 +288,13 @@ static void net_poll(void)
 	card_check(t);
 	/* hoechstens so viele am Stueck, damit die Programme drankommen */
 	for (i = 0; card_ok && i < 200 && (n = eth_recv(f, sizeof f)) > 0; i++) {
-		last_heard = t ? t : 1;
-		if (deaf) {
-			deaf = 0;
-			say("The line is working again.\n");
+		/* Npcap liefert auch, was wir selbst senden; das zaehlt nicht */
+		if (memcmp(f + 6, mymac, 6) && memcmp(f + 6, cardmac, 6)) {
+			last_heard = t ? t : 1;
+			if (deaf) {
+				deaf = 0;
+				say("The line is working again.\n");
+			}
 		}
 		if (f[13] == (LAT_ETHERTYPE & 0xff)) {
 			if (lat_ok && ((f[0] & 1) || !memcmp(f, cardmac, 6)))
@@ -847,8 +867,12 @@ static void find_files(int service)
 	if (service) {
 		snprintf(name, sizeof name, "%s\\dnetd.log", dir);
 		snprintf(old, sizeof old, "%s\\dnetd.old", dir);
-		MoveFileExA(name, old, MOVEFILE_REPLACE_EXISTING);
-		logfile = fopen(name, "w");
+		logfile = fopen(name, "a");
+		if (logfile && !fseek(logfile, 0, SEEK_END) && ftell(logfile) > MAXLOG) {
+			fclose(logfile);
+			MoveFileExA(name, old, MOVEFILE_REPLACE_EXISTING);
+			logfile = fopen(name, "a");
+		}
 	}
 }
 
