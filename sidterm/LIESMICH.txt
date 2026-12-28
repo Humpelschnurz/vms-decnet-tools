@@ -1,4 +1,4 @@
-SIDTERM 0.15 - DECnet- und LAT-Terminal für Windows und Linux
+SIDTERM 0.16 - DECnet- und LAT-Terminal für Windows und Linux
 =============================================================
 
 SIDTERM macht den PC zu einem DECnet-Phase-IV-Endknoten und meldet sich wie
@@ -12,6 +12,10 @@ ADRESSEN
   Bereich der VAX. Bitte vorher den fragen, der die Adressen im Netz vergibt:
   Eine doppelte Adresse trennt Verbindungen und stört den anderen Rechner.
   Unten stehen dafür die Platzhalter PC-ADRESSE und VAX-ADRESSE.
+
+NEU IN 0.16
+  Die Konsole eines Terminalservers (NCP CONNECT NODE) nimmt jetzt Enter,
+  Strg-D und Funktionstasten an.
 
 NEU IN 0.14
   Anmeldung per LAT, siehe unten.

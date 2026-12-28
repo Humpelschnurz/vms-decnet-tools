@@ -1,4 +1,4 @@
-SIDTERM 0.15 - DECnet and LAT terminal for Windows and Linux
+SIDTERM 0.16 - DECnet and LAT terminal for Windows and Linux
 ============================================================
 
 SIDTERM turns your PC into a DECnet Phase IV end node and logs in to a VAX
