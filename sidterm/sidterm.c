@@ -26,7 +26,7 @@
 #include "decnet/cterm.h"
 #include "lat/lat.h"
 
-#define VERSION   "0.15"
+#define VERSION   "0.16"
 #define CFGFILE   "sidterm.cfg"
 #define LOGFILE   "sidterm.log"
 #define MAXHOSTS  32

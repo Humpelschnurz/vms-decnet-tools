@@ -1,4 +1,4 @@
-DNETD 0.5 und NCP 0.2 - residentes DECnet für Windows und Linux
+DNETD 0.6 und NCP 0.2 - residentes DECnet für Windows und Linux
 ==============================================================
 
 DNETD läuft im Hintergrund und macht diesen Rechner zu einem DECnet-Phase-IV-
@@ -67,8 +67,9 @@ UNTERSCHIEDE ZU NCP AUF VMS
     eigene Name bleibt.
 
 GUT ZU WISSEN
-  - Nach dem Ruhezustand oder wenn 60 Sekunden lang nichts zu hören ist,
-    öffnet DNETD die Netzwerkkarte neu (ab 0.5).
+  - Nach dem Ruhezustand, sobald das Netzwerkkabel wieder Verbindung hat und
+    wenn 60 Sekunden lang nichts zu hören ist, öffnet DNETD die Netzwerkkarte
+    neu (ab 0.6). SHOW EXECUTOR zeigt unter Link, ob das Kabel Verbindung hat.
   - SIDTERM und DNCOPY kennen die Namen aus der Datenbank. Ihre eigenen
     Einträge "rechner" gelten weiter, die aus DNETD gehen vor.
   - Mit -a oder -i arbeiten beide ohne DNETD, mit der angegebenen Adresse.
@@ -76,7 +77,7 @@ GUT ZU WISSEN
   - Der Rechner ist mit DNETD dauernd im DECnet zu sehen, nicht nur während
     einer Sitzung. Verbindungen von außen lehnt er ab.
   - Einstellungen: C:\ProgramData\DNETD\dnetd.cfg, unter Linux /etc/dnetd.cfg.
-    Protokoll: dnetd.log daneben (die vorige heißt dnetd.old), unter Linux "journalctl -u dnetd".
+    Protokoll: dnetd.log daneben (wird es zu lang, heißt der alte Teil dnetd.old), unter Linux "journalctl -u dnetd".
   - Unter Windows darf jedes Programm auf diesem PC DNETD benutzen und seine
     Einstellungen ändern (Port 24579, nur 127.0.0.1, von außen nicht
     erreichbar).

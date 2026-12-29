@@ -75,6 +75,19 @@ int eth_mac(const char *name, unsigned char *mac)
 	return 0;
 }
 
+int eth_link(const char *name)
+{
+	struct ifreq r;
+	int s = socket(AF_INET, SOCK_DGRAM, 0), bad;
+
+	memset(&r, 0, sizeof r);
+	snprintf(r.ifr_name, sizeof r.ifr_name, "%s", name);
+	bad = s < 0 || ioctl(s, SIOCGIFFLAGS, &r) < 0;
+	if (s >= 0)
+		close(s);
+	return bad ? -1 : (r.ifr_flags & IFF_RUNNING) != 0;
+}
+
 int eth_open(const char *name, int protos)
 {
 	struct sockaddr_ll sa;

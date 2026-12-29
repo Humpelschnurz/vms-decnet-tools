@@ -21,6 +21,7 @@ int  eth_list(struct plat_if *list, int max);          /* Anzahl, <0 Fehler */
 #define ETH_LAT    2                    /* Ethertype 0x6004 */
 int  eth_open(const char *name, int protos);           /* 0 = gut */
 int  eth_mac(const char *name, unsigned char *mac);    /* Adresse der Karte, 0 = gut */
+int  eth_link(const char *name);        /* 1 = Kabel steht, 0 = nicht, <0 = unbekannt */
 int  eth_send(const unsigned char *frame, unsigned len);   /* 0 = gut */
 /* naechster Rahmen: Laenge, 0 = keiner da, <0 = Karte weg */
 int  eth_recv(unsigned char *frame, unsigned max);

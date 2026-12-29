@@ -9,7 +9,7 @@
 #include "ipc.h"
 #include "decnet/dn.h"
 
-#define VERSION "0.5"
+#define VERSION "0.6"
 
 /* ein Programm, das DNETD benutzt */
 struct client {

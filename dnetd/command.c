@@ -418,6 +418,8 @@ static void show_executor(void)
 		;
 	out("Line                     = %s", !cfg.iface[0] ? "(none, use SET LINE)" :
 	    i < n ? cards[i].text : cfg.iface);
+	if (cfg.iface[0] && (i = eth_link(cfg.iface)) >= 0)
+		out("Link                     = %s", i ? "up" : "down (cable, switch)");
 	if (card_ok && last_heard)
 		out("Last frame received      = %lu s ago", (plat_ms() - last_heard) / 1000);
 	else if (card_ok)

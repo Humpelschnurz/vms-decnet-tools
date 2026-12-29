@@ -1,13 +1,14 @@
 /*
  * cterm.c - portable CTERM client, see cterm.h.
  *
- * Changed for SIDTERM, 2026-12-25: a line feed after leading carriage
+ * Changed for SIDTERM, 2026-12-28: a line feed after leading carriage
  * returns counts as the first one of a prompt or write (see starts_lf);
  * command recall redraws the prompt line in place (see same_line,
  * only_clears); ^A switches between overstrike and insert; tabs, and control
  * characters in reads without line editing, are data; reads without a
  * prompt start a new line too; ^Z echoes as " Exit "; a full buffer
- * reports its whole length (single key reads of VMS programs).
+ * reports its whole length (single key reads of VMS programs); reads that
+ * switch off all control characters get CR, ^D and ESC as data, too.
  *
  * Copyright (C) 2026  Torsten Bülck (tuti)
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -630,7 +631,9 @@ static void do_start_read(struct cterm *c, const unsigned char *b, long n)
 	case 1: c->escape_proc = 0; break;
 	case 2: c->escape_proc = 1; break;
 	}
-	c->allow_edit = ((flags >> 8) & 7) != 2;
+	/* editing characters switched off: 0 none, 1 some, 2 the editing ones,
+	   3 all (NCP CONNECT NODE reads this way, with no terminators) */
+	c->allow_edit = ((flags >> 8) & 7) < 2;
 	c->uppercase = ((flags >> 6) & 3) == 2;
 	c->max_len = maxlen && maxlen < CTERM_INBUF ? maxlen : CTERM_INBUF;
 	c->timeout_ms = (flags & 0x2000) ? (long)timeout * 1000 : -1;
