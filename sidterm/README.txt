@@ -1,4 +1,4 @@
-SIDTERM 0.16 - DECnet and LAT terminal for Windows and Linux
+SIDTERM 0.17 - DECnet and LAT terminal for Windows and Linux
 ============================================================
 
 SIDTERM turns your PC into a DECnet Phase IV end node and logs in to a VAX
@@ -38,6 +38,36 @@ WINDOWS 10/11 (64 bit)
 
      CARD is the number shown by "sidterm -k". If the PC reaches the LAN of
      the VAX through a VPN bridge, take the card of the VPN (often "TAP...").
+
+WINDOW OF ITS OWN (sidtermw.exe, Windows only, 0.17 or later)
+  sidterm.exe runs in the console, sidtermw.exe is the same program in its own
+  window. A double click asks for the node and remembers the last ten.
+  "sidtermw NAME", "sidtermw /LAT SERVICE" and all options work as with
+  sidterm, and both use sidterm.cfg. Without DNETD and sidterm.cfg the window
+  takes you through the setup the first time.
+  Menu Settings:
+     Font        any fixed-width font, size, bold text in bold type
+     Colours     ready-made (green, amber, white ...) or your own for text,
+                 background, bold text and cursor
+     Emulation   VT52, VT100 or VT200 (default). CBM BASIC recognizes SIDTERM
+                 by itself, and so plays sound, only with VT200.
+     Terminal    80 or 132 columns, 10 to 72 lines, scrollback
+     Cursor, backspace key (DEL or BS), bell
+  VMS is told emulation and size at login. In a running session use
+  SET TERMINAL/INQUIRE and SET TERMINAL/PAGE=lines/WIDTH=columns.
+  Resizing the window scales the font, lines and columns stay the same. When a
+  program switches to 132 columns, the characters become narrower.
+     Alt+Enter              full screen and back
+     Ctrl+mouse wheel       font size, also Ctrl + and Ctrl -
+     Mouse wheel, Shift+Page up/down
+                            scroll back
+     Left mouse button      mark text, with Alt a rectangle
+     Right mouse button     copy marked text, otherwise paste;
+                            also Ctrl+Shift+C and Ctrl+Shift+V
+  The VT keys are the same as in the console. VT52 and VT100 only have their
+  own keys: arrows, PF1 to PF4, keypad, and F11 as ESC, F12 as BS, F13 as LF.
+  Settings are kept in %APPDATA%\SIDTERM\sidtermw.cfg.
+  Not emulated: printers, soft fonts (DRCS), programmable keys.
 
 LAT (0.14 or later)
      sidterm /LAT SERVICE       log in to a LAT service, often the node name

@@ -3,8 +3,8 @@
  *
  * Der PC wird selbst ein DECnet-Phase-IV-Endknoten und meldet sich per
  * CTERM (wie SET HOST) an einem VMS-Rechner an, oder per LAT wie an einem
- * Terminalserver. Die VT-Darstellung macht
- * das Terminalfenster, in dem SIDTERM laeuft.
+ * Terminalserver. Die VT-Darstellung macht das Terminalfenster, in dem
+ * SIDTERM laeuft, oder ein eigenes Fenster (window_win.c, sidtermw.exe).
  *
  * DECnet-Kern und CTERM: Torsten Buelck, siehe decnet/. Ablauf der
  * Anmeldung nach seinem dntool.c und dnenv.c.
@@ -26,7 +26,7 @@
 #include "decnet/cterm.h"
 #include "lat/lat.h"
 
-#define VERSION   "0.16"
+#define VERSION   "0.17"
 #define CFGFILE   "sidterm.cfg"
 #define LOGFILE   "sidterm.log"
 #define MAXHOSTS  32
@@ -246,7 +246,7 @@ static int scan(int seconds, dn_u16 until)
 static int ask(const char *q, char *buf, int max)
 {
 	say("%s", q);
-	if (!fgets(buf, max, stdin))
+	if (con_line(buf, max))
 		return -1;
 	buf[strcspn(buf, "\r\n")] = 0;
 	return plat_stopped() ? -1 : 0;
@@ -789,11 +789,38 @@ static int is_apc(char ch)
 	return 1;
 }
 
+/* Terminaltyp: -t, sonst die Einstellung des Fensters */
+static const char *opt_type;
+static int vt52;                        /* gerade im VT52-Modus */
+
+static const char *term_type(void)
+{
+	static const char *last;
+	const char *t = opt_type ? opt_type : con_type();
+
+	if (!t)
+		t = "VT200";
+	if (t != last)                          /* gerade erst eingestellt */
+		vt52 = !strcmp(t, "VT52");
+	last = t;
+	return t;
+}
+
 /* "Was bist du?" (ESC [c, ESC [0c, ESC Z) beantwortet SIDTERM selbst, passend
    zum gemeldeten Terminaltyp. Fenster antworten sonst mit Kennungen, die
    VMS 5.5 nicht kennt, und im Skriptbetrieb antwortet niemand. */
 static char held[4];                    /* Anfang einer moeglichen Frage */
-static int asked;
+static const char *asked[8];            /* Antworten, die noch zu schicken sind */
+static unsigned nasked;
+
+static void ask_me(void)
+{
+	const char *t = term_type();
+
+	if (nasked < sizeof asked / sizeof asked[0])
+		asked[nasked++] = vt52 ? "\033/Z" : !strcmp(t, "VT52") || !strcmp(t, "VT100") ?
+		                  "\033[?1;2c" : "\033[?62;1;6c";
+}
 
 static int is_question(char ch)
 {
@@ -804,7 +831,7 @@ static int is_question(char ch)
 	for (i = 0; i < 3; i++)
 		if (strlen(q[i]) >= nheld && !memcmp(q[i], held, nheld)) {
 			if (strlen(q[i]) == nheld) {
-				asked++;
+				ask_me();
 				nheld = 0;
 			}
 			return 1;
@@ -839,8 +866,12 @@ static void mode_see(char ch)
 			modes |= KM_KEYPAD;
 		else if (ch == '>')
 			modes &= ~KM_KEYPAD;
-		else if (ch == 'c')
+		else if (ch == '<')
+			vt52 = 0;
+		else if (ch == 'c') {
 			modes = 0;
+			vt52 = !strcmp(term_type(), "VT52");
+		}
 		n = 0;
 	} else {
 		if (n < sizeof seq)
@@ -856,6 +887,8 @@ static void mode_see(char ch)
 					    (p[1] == ';' || p[1] == ch))
 						modes = ch == 'h' ? modes | KM_CURSOR :
 						        modes & ~KM_CURSOR;
+				if (ch == 'l' && !strcmp(seq, "[?2l"))
+					vt52 = 1;
 			} else if (ch == 'p' && (seq[n - 3] == '!' || seq[n - 3] == '"'))
 				modes = 0;              /* Zuruecksetzen, Betriebsart */
 		}
@@ -1087,12 +1120,13 @@ static int lat_list(void)
 	return rc != 0;
 }
 
-/* lat: Name des LAT-Dienstes, NULL = CTERM zu node */
-static int login(dn_u16 node, const char *lat, const char *termtype)
+/* lat: Name des LAT-Dienstes, NULL = CTERM zu node. name: fuer den Fenstertitel */
+static int login(dn_u16 node, const char *lat, const char *name)
 {
 	struct cterm c;
 	struct msg *m;
 	unsigned long t, last;
+	unsigned i;
 	int rc = 0, quit = 0;
 
 	if (lat ? net_lat_start(cfg.iface) : net_start(cfg.iface, cfg.addr))
@@ -1134,11 +1168,12 @@ static int login(dn_u16 node, const char *lat, const char *termtype)
 	c.log = cterm_log;
 	c.verbose = logfile != NULL;
 	strcpy(c.revision, "SIDTERM");
-	snprintf(c.termtype, sizeof c.termtype, "%s", termtype);
+	snprintf(c.termtype, sizeof c.termtype, "%s", term_type());
 	con_size(&c.width, &c.height);
 	cterm_init(&c);
 
 connected:
+	con_title(name);
 	say("Connected. Disconnect with Ctrl-F12 or Ctrl-].\n");
 	script.limit = 30000;
 	if (!script.f && con_raw()) {
@@ -1168,14 +1203,12 @@ connected:
 			slow_step();
 		if (c.unbound || ses.gone || net_dead)
 			break;
-		for (; asked; asked--) {
-			const char *id = strcmp(termtype, "VT100") ? "\033[?62;1;6c" : "\033[?1;2c";
-
+		for (i = 0; i < nasked; i++)
 			if (lat)
-				keys_add(id, (int)strlen(id));
+				keys_add(asked[i], (int)strlen(asked[i]));
 			else
-				cterm_keys(&c, id, (long)strlen(id));
-		}
+				cterm_keys(&c, asked[i], (long)strlen(asked[i]));
+		nasked = 0;
 		while ((k = script.f ? script_read(kb, sizeof kb) : con_read(kb, sizeof kb)) > 0) {
 			q = script.f ? -1 : find_quit(kb, k);
 			if (q >= 0) {
@@ -1383,12 +1416,10 @@ static int usage(void)
 static int run(int argc, char **argv)
 {
 	static struct plat_if list[PLAT_MAXIF];
-	const char *termtype = "VT200";
 	dn_u16 node;
 	const char *wavfile = NULL;
-	int i, check = 0, mute = 0, own = 0, lat = 0;
+	int i, check = 0, mute = 0, own = 0, lat = 0, fresh = 0;
 
-	load_cfg();
 	for (i = 1; i < argc && argv[i][0] == '-'; i++) {
 		const char *arg = i + 1 < argc ? argv[i + 1] : NULL;
 
@@ -1450,7 +1481,7 @@ static int run(int argc, char **argv)
 		case 't':
 			if (!arg)
 				return usage();
-			termtype = arg;
+			opt_type = arg;
 			i++;
 			break;
 		default:
@@ -1485,15 +1516,19 @@ static int run(int argc, char **argv)
 			say("%s: %s\n", wavfile, strerror(errno));
 			return 1;
 		}
-		return login(0, argv[i], termtype);
+		return login(0, argv[i], argv[i]);
 	}
 	if (service && i == argc && !cfg.nhosts) {
 		say("Please name a node: sidterm NAME. To see the known ones: ncp SHOW KNOWN NODES\n");
 		return 1;
 	}
-	if (!service && (!cfg.iface[0] || !cfg.addr || (i == argc && !cfg.nhosts)) && setup())
-		return 1;
-	if (i == argc)
+	if (!service && (!cfg.iface[0] || !cfg.addr || (i == argc && !cfg.nhosts))) {
+		if (setup())
+			return 1;
+		fresh = 1;
+	}
+	/* wer eben erst eingerichtet hat, meint den Rechner von dort */
+	if (i == argc || (fresh && find_node(argv[i], &node)))
 		node = cfg.hosts[0].addr;
 	else if (find_node(argv[i], &node)) {
 		say("Unknown node %s.\n", argv[i]);
@@ -1505,17 +1540,27 @@ static int run(int argc, char **argv)
 		say("%s: %s\n", wavfile, strerror(errno));
 		return 1;
 	}
-	return login(node, NULL, termtype);
+	return login(node, NULL, i < argc ? argv[i] : cfg.hosts[0].name);
 }
 
 int main(int argc, char **argv)
 {
-	int rc;
+	char name[40], *by_name[] = { argv[0], name, NULL }, *by_lat[] = { argv[0], "/LAT", name, NULL };
+	int rc, lat = 0;
 
 	con_init();
-	rc = run(argc, argv);
+	load_cfg();
+	snprintf(name, sizeof name, "%s", cfg.nhosts ? cfg.hosts[0].name : "");
+	rc = argc == 1 ? con_connect(name, sizeof name, &lat) : 1;
+	if (rc < 0)
+		return 0;
+	if (!rc)
+		rc = lat ? run(3, by_lat) : run(2, by_name);
+	else
+		rc = run(argc, argv);
 	if (logfile)
 		fclose(logfile);
-	con_pause();
+	if (!script.f)
+		con_pause();
 	return rc;
 }

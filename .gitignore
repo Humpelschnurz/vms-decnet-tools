@@ -12,3 +12,4 @@
 *.wav
 *pass*.txt
 *vax*.txt
+/sidterm/tests/termtest

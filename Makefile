@@ -3,6 +3,7 @@
 # make check    tests against a small imitation of FAL, NML and LAT, needs root
 CFLAGS = -O2 -Wall -Wextra -std=gnu99
 WINCC  = x86_64-w64-mingw32-gcc
+WINRES = x86_64-w64-mingw32-windres
 INC    = -I. -Icommon
 LINUX  = $(CC) $(CFLAGS) $(INC) -D_GNU_SOURCE -static -s
 WIN    = $(WINCC) $(CFLAGS) $(INC) -D__USE_MINGW_ANSI_STDIO=1 -static -s
@@ -14,17 +15,26 @@ DND    = dnetd/dnetd.c dnetd/command.c $(CORE)
 NCP    = ncp/ncp.c $(CORE)
 HDR    = $(wildcard decnet/*.h lat/*.h common/*.h sidterm/*.h dnetd/*.h)
 PLIN   = common/plat_linux.c
-PWIN   = common/plat_win.c common/keys.c
+PWIN   = common/plat_win.c common/con_win.c common/keys.c
+WINDOW = sidterm/window_win.c sidterm/term.c common/plat_win.c common/keys.c
 PROGS  = dnetd/dnetd ncp/ncp sidterm/sidterm dncopy/dncopy
 
 all: $(PROGS)
-win: $(PROGS:=.exe)
+win: $(PROGS:=.exe) sidterm/sidtermw.exe
 
 sidterm/sidterm: $(SID) sidterm/sound_linux.c $(PLIN) $(HDR)
 	$(LINUX) -o $@ $(SID) sidterm/sound_linux.c $(PLIN) -lm -lpthread
 
 sidterm/sidterm.exe: $(SID) sidterm/sound_win.c $(PWIN) $(HDR)
 	$(WIN) -o $@ $(SID) sidterm/sound_win.c $(PWIN) -lwinmm -lws2_32 -liphlpapi
+
+# dasselbe im eigenen Fenster
+sidterm/sidtermw.exe: $(SID) sidterm/sound_win.c $(WINDOW) sidterm/window.res.o $(HDR)
+	$(WIN) -mwindows -o $@ $(SID) sidterm/sound_win.c $(WINDOW) sidterm/window.res.o \
+	  -lwinmm -lws2_32 -liphlpapi -lcomdlg32 -lshell32
+
+sidterm/window.res.o: sidterm/window.rc sidterm/window.h sidterm/window.manifest sidterm/window.ico
+	$(WINRES) -Isidterm -o $@ $<
 
 dncopy/dncopy: $(DNC) $(PLIN) $(HDR)
 	$(LINUX) -o $@ $(DNC) $(PLIN)
@@ -45,11 +55,13 @@ ncp/ncp.exe: $(NCP) $(PWIN) $(HDR)
 	$(WIN) -o $@ $(NCP) $(PWIN) -lws2_32 -liphlpapi
 
 check: $(PROGS)
+	$(CC) $(CFLAGS) -o sidterm/tests/termtest sidterm/tests/termtest.c sidterm/term.c
+	sidterm/tests/termtest
 	bash dncopy/tests/run.sh
 	bash dnetd/tests/run.sh
 	bash lat/tests/run.sh
 
 clean:
-	rm -f $(PROGS) $(PROGS:=.exe)
+	rm -f $(PROGS) $(PROGS:=.exe) sidterm/sidtermw.exe sidterm/window.res.o sidterm/tests/termtest
 
 .PHONY: all win check clean

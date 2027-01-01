@@ -1,0 +1,104 @@
+// window.rc - Menue, Dialoge, Symbol und Manifest von sidtermw.exe
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <windows.h>
+#include "window.h"
+
+1 RT_MANIFEST "window.manifest"
+IDI_MAIN ICON "window.ico"
+
+IDR_MENU MENU
+BEGIN
+    POPUP "&Connection"
+    BEGIN
+        MENUITEM "&New connection...", IDM_NEW
+        MENUITEM "&Disconnect\tCtrl+F12", IDM_DISCONNECT
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit\tAlt+F4", IDM_EXIT
+    END
+    POPUP "&Edit"
+    BEGIN
+        MENUITEM "&Copy\tCtrl+Shift+C", IDM_COPY
+        MENUITEM "&Paste\tCtrl+Shift+V", IDM_PASTE
+        MENUITEM "Select &all", IDM_SELECTALL
+        MENUITEM SEPARATOR
+        MENUITEM "Clear &scrollback", IDM_CLEARHIST
+        MENUITEM "&Reset terminal", IDM_RESET
+    END
+    POPUP "&View"
+    BEGIN
+        MENUITEM "&Larger\tCtrl++", IDM_LARGER
+        MENUITEM "&Smaller\tCtrl+-", IDM_SMALLER
+        MENUITEM "&Full screen\tAlt+Enter", IDM_FULL
+    END
+    MENUITEM "&Settings", IDM_SETTINGS
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&Keys", IDM_KEYS
+        MENUITEM "&About SIDTERM", IDM_ABOUT
+    END
+END
+
+IDD_SETTINGS DIALOGEX 0, 0, 330, 222
+STYLE DS_MODALFRAME | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "SIDTERM settings"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    GROUPBOX "Font", -1, 7, 5, 155, 62
+    LTEXT "&Name", -1, 14, 19, 34, 9
+    COMBOBOX IDC_FACE, 50, 17, 105, 160, CBS_DROPDOWNLIST | CBS_SORT | WS_VSCROLL | WS_TABSTOP
+    LTEXT "&Size", -1, 14, 35, 34, 9
+    COMBOBOX IDC_POINTS, 50, 33, 45, 160, CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
+    LTEXT "points", -1, 99, 35, 40, 9
+    AUTOCHECKBOX "Show bold text in &bold type", IDC_BOLDFONT, 14, 51, 140, 10
+
+    GROUPBOX "Colours", -1, 7, 71, 155, 78
+    LTEXT "S&cheme", -1, 14, 85, 34, 9
+    COMBOBOX IDC_SCHEME, 50, 83, 105, 160, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Text", -1, 14, 103, 45, 9
+    PUSHBUTTON "Text colour", IDC_COLOR0, 60, 101, 20, 12, BS_OWNERDRAW | WS_TABSTOP
+    LTEXT "Background", -1, 88, 103, 44, 9
+    PUSHBUTTON "Background colour", IDC_COLOR0 + 1, 135, 101, 20, 12, BS_OWNERDRAW | WS_TABSTOP
+    LTEXT "Bold text", -1, 14, 119, 45, 9
+    PUSHBUTTON "Bold colour", IDC_COLOR0 + 2, 60, 117, 20, 12, BS_OWNERDRAW | WS_TABSTOP
+    LTEXT "Cursor", -1, 88, 119, 44, 9
+    PUSHBUTTON "Cursor colour", IDC_COLOR0 + 3, 135, 117, 20, 12, BS_OWNERDRAW | WS_TABSTOP
+    LTEXT "Click a colour to change it.", -1, 14, 135, 140, 9
+
+    GROUPBOX "Terminal", -1, 168, 5, 155, 93
+    LTEXT "&Emulation", -1, 175, 19, 48, 9
+    COMBOBOX IDC_EMU, 226, 17, 90, 80, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT "C&olumns", -1, 175, 35, 48, 9
+    COMBOBOX IDC_COLS, 226, 33, 45, 80, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT "&Lines", -1, 175, 51, 48, 9
+    COMBOBOX IDC_ROWS, 226, 49, 45, 120, CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Sc&rollback", -1, 175, 67, 48, 9
+    COMBOBOX IDC_HISTORY, 226, 65, 45, 120, CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
+    LTEXT "lines", -1, 275, 67, 30, 9
+    LTEXT "VMS is told emulation and size at login.", -1, 175, 83, 143, 9
+
+    GROUPBOX "Cursor, keyboard, bell", -1, 168, 102, 155, 47
+    LTEXT "C&ursor", -1, 175, 115, 48, 9
+    COMBOBOX IDC_SHAPE, 226, 113, 50, 80, CBS_DROPDOWNLIST | WS_TABSTOP
+    AUTOCHECKBOX "Blin&k", IDC_BLINK, 282, 115, 38, 10
+    LTEXT "Bac&kspace", -1, 175, 132, 48, 9
+    COMBOBOX IDC_BACKSPACE, 226, 130, 50, 80, CBS_DROPDOWNLIST | WS_TABSTOP
+    AUTOCHECKBOX "Bel&l", IDC_BELL, 282, 132, 38, 10
+
+    LTEXT "Font, colours and cursor change at once, everything else with Apply or OK. Cancel restores the previous appearance.\n\nResizing the window scales the font. The number of lines and columns stays the same, as on a real terminal.", -1, 7, 154, 316, 42
+    DEFPUSHBUTTON "OK", IDOK, 165, 202, 50, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 219, 202, 50, 14
+    PUSHBUTTON "&Apply", IDC_APPLY, 273, 202, 50, 14
+END
+
+IDD_CONNECT DIALOGEX 0, 0, 210, 84
+STYLE DS_MODALFRAME | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "SIDTERM: connect"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT "&Node name or DECnet address (AREA.NODE), or LAT service:", -1, 7, 7, 196, 9
+    COMBOBOX IDC_NAME, 7, 19, 196, 120, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    AUTORADIOBUTTON "&DECnet (SET HOST)", IDC_DECNET, 7, 39, 90, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "&LAT", IDC_LAT, 105, 39, 60, 10
+    DEFPUSHBUTTON "Connect", IDOK, 99, 63, 50, 14, WS_GROUP
+    PUSHBUTTON "Cancel", IDCANCEL, 153, 63, 50, 14
+END

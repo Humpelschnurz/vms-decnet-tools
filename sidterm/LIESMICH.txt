@@ -1,4 +1,4 @@
-SIDTERM 0.16 - DECnet- und LAT-Terminal für Windows und Linux
+SIDTERM 0.17 - DECnet- und LAT-Terminal für Windows und Linux
 =============================================================
 
 SIDTERM macht den PC zu einem DECnet-Phase-IV-Endknoten und meldet sich wie
@@ -12,6 +12,10 @@ ADRESSEN
   Bereich der VAX. Bitte vorher den fragen, der die Adressen im Netz vergibt:
   Eine doppelte Adresse trennt Verbindungen und stört den anderen Rechner.
   Unten stehen dafür die Platzhalter PC-ADRESSE und VAX-ADRESSE.
+
+NEU IN 0.17
+  Unter Windows gibt es SIDTERM jetzt auch im eigenen Fenster: sidtermw.exe,
+  siehe unten. sidterm.exe läuft weiter in der Konsole.
 
 NEU IN 0.16
   Die Konsole eines Terminalservers (NCP CONNECT NODE) nimmt jetzt Enter,
@@ -87,6 +91,37 @@ WINDOWS 10/11
 
      KARTE ist die Nummer aus "sidterm -k". Hängt der PC über eine
      VPN-Bridge am LAN der VAX, ist es deren Karte (meist "TAP...").
+
+EIGENES FENSTER (sidtermw.exe, nur Windows)
+  Ein Doppelklick fragt nach dem Rechner und merkt sich die letzten zehn.
+  "sidtermw NAME", "sidtermw /LAT DIENST" und alle Optionen gehen wie bei
+  sidterm, sidterm.cfg gilt für beide. Ohne DNETD und ohne sidterm.cfg führt
+  das Fenster beim ersten Mal durch die Einrichtung.
+  Menü Settings:
+     Font        jede Schrift mit fester Breite, Größe, Fettes in fetter Schrift
+     Colours     fertige Farben (grün, bernstein, weiß ...) oder eigene für
+                 Text, Hintergrund, Fettes und Cursor
+     Emulation   VT52, VT100 oder VT200 (Voreinstellung). CBM BASIC erkennt
+                 SIDTERM nur mit VT200 von selbst und spielt nur dann Ton.
+     Terminal    80 oder 132 Spalten, 10 bis 72 Zeilen, Rückblick
+     Cursor, Rücktaste (DEL oder BS), Klingel
+  VMS erfährt Emulation und Größe bei der Anmeldung. In einer laufenden
+  Sitzung hilft SET TERMINAL/INQUIRE und SET TERMINAL/PAGE=zeilen/WIDTH=spalten.
+  Wer das Fenster größer zieht, bekommt größere Schrift, die Zahl der Zeilen
+  und Spalten bleibt. Schaltet ein Programm auf 132 Spalten um, wird die
+  Schrift schmaler.
+     Alt-Enter              Vollbild und zurück
+     Strg-Mausrad           Schriftgröße, auch Strg + und Strg -
+     Mausrad, Umschalt-Bild auf/ab
+                            zurückblättern
+     linke Maustaste        Text markieren, mit Alt ein Rechteck
+     rechte Maustaste       Markiertes kopieren, sonst einfügen;
+                            auch Strg-Umschalt-C und Strg-Umschalt-V
+  Die Tasten der VAX sind dieselben wie unten. Bei VT52 und VT100 gibt es nur
+  deren Tasten: Pfeile, PF1 bis PF4, Ziffernblock, dazu F11 als ESC, F12 als
+  BS und F13 als LF.
+  Gespeichert wird in %APPDATA%\SIDTERM\sidtermw.cfg.
+  Nicht nachgebildet: Drucker, ladbare Zeichensätze (DRCS), ladbare Tasten.
 
 LAT
      sidterm /LAT DIENST        an einem LAT-Dienst anmelden, er heißt oft

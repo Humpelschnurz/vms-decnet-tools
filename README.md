@@ -5,6 +5,8 @@ end node itself; nothing has to be installed on the VMS side.
 
 - **SIDTERM** logs in to a VAX or Alpha running VMS the way `SET HOST` does
   (CTERM) or by LAT, like a terminal server. VMS programs can play SID 6581 sound through the PC speakers.
+  On Windows also in a window of its own (`sidtermw.exe`) with font, colours and
+  VT52/VT100/VT200 emulation.
   Manual: [English](sidterm/README.txt), [Deutsch](sidterm/LIESMICH.txt)
 - **DNCOPY** copies files between the PC and VMS in both directions, like
   `COPY` (DAP, talks to FAL).
@@ -37,7 +39,7 @@ English; every manual exists in English and German.
 | `decnet`  | DECnet core, CTERM (terminal) and DAP (files)          |
 | `lat`     | LAT (terminal server side) and its tests               |
 | `common`  | Ethernet, console, link to DNETD, Windows and Linux    |
-| `sidterm` | the terminal and the SID emulation                     |
+| `sidterm` | the terminal, its window and the SID emulation         |
 | `dncopy`  | the copy program and its tests                         |
 | `dnetd`   | the resident service and its tests                     |
 | `ncp`     | the control program for DNETD                          |
