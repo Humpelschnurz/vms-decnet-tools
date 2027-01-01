@@ -156,6 +156,11 @@ const char *con_type(void)
 	return NULL;
 }
 
+int con_sprites(void)
+{
+	return 0;
+}
+
 void con_title(const char *name)
 {
 	(void)name;

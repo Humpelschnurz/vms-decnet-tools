@@ -12,6 +12,8 @@ int  sound_open(int mute, const char *wavfile);  /* wavfile darf NULL sein */
 void sound_close(void);
 /* Inhalt einer Folge hinter ESC _ ; danach gilt sound_due */
 void sound_sequence(const char *s, unsigned n);
+/* fuer andere Folgen mit Zeitmarke: s ist @TTTT, danach gilt sound_due */
+void sound_time(const char *s, unsigned n);
 /* Text, der jetzt eintrifft, gehoert zu diesem Zeitpunkt (plat_ms) */
 unsigned long sound_due(void);
 /* 1, solange in den letzten Sekunden Folgen kamen */

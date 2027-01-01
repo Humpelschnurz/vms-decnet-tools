@@ -1,4 +1,4 @@
-SIDTERM 0.17 - DECnet- und LAT-Terminal für Windows und Linux
+SIDTERM 0.18 - DECnet- und LAT-Terminal für Windows und Linux
 =============================================================
 
 SIDTERM macht den PC zu einem DECnet-Phase-IV-Endknoten und meldet sich wie
@@ -12,6 +12,13 @@ ADRESSEN
   Bereich der VAX. Bitte vorher den fragen, der die Adressen im Netz vergibt:
   Eine doppelte Adresse trennt Verbindungen und stört den anderen Rechner.
   Unten stehen dafür die Platzhalter PC-ADRESSE und VAX-ADRESSE.
+
+NEU IN 0.18
+  Das eigene Fenster (sidtermw.exe) zeigt Sprites wie der VIC-II im CBM 500
+  und C64. CBMBASIC für VMS ab V1.7 benutzt sie mit BANK 15 und POKE, siehe
+  dort SPRITES_D.TXT. Das Protokoll für eigene Programme steht in README.TXT
+  unter SPRITES. Lässt ein Programm Sprites stehen, räumt Edit, Reset
+  terminal sie weg.
 
 NEU IN 0.17
   Unter Windows gibt es SIDTERM jetzt auch im eigenen Fenster: sidtermw.exe,

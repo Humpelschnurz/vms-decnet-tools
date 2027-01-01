@@ -48,6 +48,7 @@ void *con_event(void);                  /* Windows: HANDLE, gesetzt bei Tasten *
 /* nur SIDTERM; die Konsole kennt das alles nicht */
 const char *con_type(void);             /* eingestellte Emulation, NULL = keine */
 void con_title(const char *name);       /* Rechner, NULL = keiner */
+int  con_sprites(void);                 /* 1 = zeichnet sie (sidterm/sprites.c) */
 /* fragt nach dem Rechner: 0 = gut, <0 = abgebrochen, 1 = kann nicht fragen.
    name enthaelt vorher einen Vorschlag */
 int  con_connect(char *name, int max, int *lat);

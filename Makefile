@@ -16,7 +16,7 @@ NCP    = ncp/ncp.c $(CORE)
 HDR    = $(wildcard decnet/*.h lat/*.h common/*.h sidterm/*.h dnetd/*.h)
 PLIN   = common/plat_linux.c
 PWIN   = common/plat_win.c common/con_win.c common/keys.c
-WINDOW = sidterm/window_win.c sidterm/term.c common/plat_win.c common/keys.c
+WINDOW = sidterm/window_win.c sidterm/term.c sidterm/sprites.c common/plat_win.c common/keys.c
 PROGS  = dnetd/dnetd ncp/ncp sidterm/sidterm dncopy/dncopy
 
 all: $(PROGS)
@@ -57,11 +57,13 @@ ncp/ncp.exe: $(NCP) $(PWIN) $(HDR)
 check: $(PROGS)
 	$(CC) $(CFLAGS) -o sidterm/tests/termtest sidterm/tests/termtest.c sidterm/term.c
 	sidterm/tests/termtest
+	$(CC) $(CFLAGS) -o sidterm/tests/spritetest sidterm/tests/spritetest.c sidterm/sprites.c sidterm/term.c
+	sidterm/tests/spritetest
 	bash dncopy/tests/run.sh
 	bash dnetd/tests/run.sh
 	bash lat/tests/run.sh
 
 clean:
-	rm -f $(PROGS) $(PROGS:=.exe) sidterm/sidtermw.exe sidterm/window.res.o sidterm/tests/termtest
+	rm -f $(PROGS) $(PROGS:=.exe) sidterm/sidtermw.exe sidterm/window.res.o sidterm/tests/termtest sidterm/tests/spritetest
 
 .PHONY: all win check clean

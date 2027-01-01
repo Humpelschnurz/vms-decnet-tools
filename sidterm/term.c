@@ -814,6 +814,7 @@ static void esc(struct term *t, char ch)
 		break;
 	case 'P': case 'X': case '^': case '_':
 		t->state = S_SKIP;
+		t->napc = ch == '_' ? 0 : -1;
 		break;
 	case ']':
 		t->state = S_OSC;
@@ -995,6 +996,10 @@ static void feed(struct term *t, unsigned char c)
 	case S_SKIP:
 		if (c == 033)
 			t->state = S_SKIP_ESC;
+		else if (t->napc == (int)sizeof t->apcbuf)
+			t->napc = -1;           /* zu lang */
+		else if (t->napc >= 0)
+			t->apcbuf[t->napc++] = (char)c;
 		break;
 	case S_OSC:
 		if (c == 033 || c == 7) {
@@ -1004,6 +1009,9 @@ static void feed(struct term *t, unsigned char c)
 			t->osc[t->nosc++] = (char)c;
 		break;
 	case S_SKIP_ESC:
+		if (c == '\\' && t->napc > 0 && t->apc)
+			t->apc(t->ctx, t->apcbuf, t->napc);
+		/* fall through */
 	case S_OSC_ESC:                         /* ESC \ oder der Beginn einer neuen */
 		t->state = S_ESC;
 		t->ninter = 0;
