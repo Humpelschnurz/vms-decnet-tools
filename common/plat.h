@@ -1,6 +1,7 @@
 /*
  * plat.h - was die Programme vom Betriebssystem brauchen: Ethernet, Tastatur,
- * Bildschirm, Uhr. plat_linux.c und plat_win.c erfuellen es.
+ * Bildschirm, Uhr. plat_linux.c erfuellt es, unter Windows
+ * plat_win.c mit con_win.c oder sidterm/window_win.c.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -42,6 +43,14 @@ int  con_read(char *buf, int max);
 void con_write(const char *buf, long n);
 int  con_utf8(void);
 void con_pause(void);                   /* Fenster nach Fehler offen halten */
+int  con_line(char *buf, int max);      /* eine getippte Zeile, <0 = Ende */
+void *con_event(void);                  /* Windows: HANDLE, gesetzt bei Tasten */
+/* nur SIDTERM; die Konsole kennt das alles nicht */
+const char *con_type(void);             /* eingestellte Emulation, NULL = keine */
+void con_title(const char *name);       /* Rechner, NULL = keiner */
+/* fragt nach dem Rechner: 0 = gut, <0 = abgebrochen, 1 = kann nicht fragen.
+   name enthaelt vorher einen Vorschlag */
+int  con_connect(char *name, int max, int *lat);
 
 /* 0, wenn name auf diesem Rechner noch keinem anderen Programm gehoert */
 int  plat_lock(const char *name);

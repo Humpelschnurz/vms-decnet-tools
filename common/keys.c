@@ -57,7 +57,7 @@ static int ss3(char *out, char c)
 	return 3;
 }
 
-int key_vt(unsigned vk, unsigned ch, unsigned long state, int modes, char *out)
+static int vt200(unsigned vk, unsigned ch, unsigned long state, int modes, char *out)
 {
 	/* F1 bis F20: PF1 bis PF4, dann ESC [ n ~ */
 	static const unsigned char fkey[] = {
@@ -127,4 +127,28 @@ int key_vt(unsigned vk, unsigned ch, unsigned long state, int modes, char *out)
 		return 0;
 	out[0] = (char)ch;
 	return 1;
+}
+
+int key_vt(unsigned vk, unsigned ch, unsigned long state, int modes, char *out)
+{
+	int n = vt200(vk, ch, state, modes, out);
+
+	if (!(modes & (KM_VT52 | KM_VT100)) || n < 3 || n == 7)         /* 7: Strg-F12 */
+		return n;
+	if (out[1] == '[' && out[n - 1] == '~') {
+		/* F11 bis F13 sind dort ESC, BS und LF, mehr Tasten gab es nicht */
+		out[0] = !memcmp(out + 2, "23", 2) ? 033 : !memcmp(out + 2, "24", 2) ? '\b' :
+		         !memcmp(out + 2, "25", 2) ? '\n' : 0;
+		return out[0] != 0;
+	}
+	if (modes & KM_VT52) {
+		if (out[1] == 'O' && !(out[2] >= 'A' && out[2] <= 'D') &&
+		    !(out[2] >= 'P' && out[2] <= 'S')) {
+			out[1] = '?';           /* Ziffernblock */
+			return 3;
+		}
+		out[1] = out[2];                /* Pfeile, PF1 bis PF4 */
+		return 2;
+	}
+	return n;
 }

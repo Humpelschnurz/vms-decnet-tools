@@ -34,6 +34,27 @@ static void on_signal(int sig)
 	stop = 1;
 }
 
+int con_line(char *buf, int max)
+{
+	return fgets(buf, max, stdin) ? 0 : -1;
+}
+
+const char *con_type(void)
+{
+	return NULL;
+}
+
+void con_title(const char *name)
+{
+	(void)name;
+}
+
+int con_connect(char *name, int max, int *lat)
+{
+	(void)name, (void)max, (void)lat;
+	return 1;
+}
+
 int plat_stopped(void)
 {
 	return stop;
