@@ -153,6 +153,15 @@ void sound_sequence(const char *s, unsigned n)
 	snd_unlock();
 }
 
+/* Rechnet nur mit der Uhr, das Tongeraet braucht es dafuer nicht */
+void sound_time(const char *s, unsigned n)
+{
+	unsigned v;
+
+	if (n >= 5 && s[0] == '@' && !hex(s + 1, 4, &v))
+		set_time(v);
+}
+
 unsigned long sound_due(void)
 {
 	return last_due;
@@ -160,7 +169,7 @@ unsigned long sound_due(void)
 
 int sound_active(void)
 {
-	return started && last_seen && plat_ms() - last_seen < 3000;
+	return last_seen && plat_ms() - last_seen < 3000;
 }
 
 void sound_silence(void)

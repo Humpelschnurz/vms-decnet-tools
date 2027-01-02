@@ -24,6 +24,7 @@
 #include "common/plat.h"
 #include "common/keys.h"
 #include "term.h"
+#include "sprites.h"
 #include "window.h"
 
 #define CLASS       L"SIDTERM"
@@ -187,6 +188,7 @@ static void set_save(const char *host)
 /* ---- Modell und Tasten ----------------------------------------------------------- */
 
 static struct term term;
+static struct sprites spr;
 static int view;                        /* so viele Zeilen zurueckgeblaettert */
 
 static struct { char *p; size_t len, pos, size; } keyq;
@@ -245,6 +247,12 @@ static void on_bell(void *ctx)
 	PostMessageW(win, WM_BELL, 0, 0);
 }
 
+static void on_apc(void *ctx, const char *s, int n)
+{
+	(void)ctx;
+	spr_sequence(&spr, s, (unsigned)n);
+}
+
 static char title[100], node[40];
 
 static void on_title(void *ctx, const char *s)
@@ -259,6 +267,10 @@ static void on_title(void *ctx, const char *s)
 static struct {
 	HDC dc;
 	HBITMAP bmp;
+	unsigned *bits;
+	HDC dc2;                        /* dasselbe mit Sprites */
+	HBITMAP bmp2;
+	unsigned *bits2;
 	int w, h;                       /* des Bildes */
 	int cw, ch;                     /* einer Zelle */
 	int ox, oy;                     /* Lage im Fenster */
@@ -514,13 +526,38 @@ static int draw_row(int y, int cursor)
 
 static unsigned char blinking[TERM_ROWS];
 
+static unsigned rgb(COLORREF c)
+{
+	return (unsigned)GetRValue(c) << 16 | (unsigned)GetGValue(c) << 8 | GetBValue(c);
+}
+
+/* Text und Sprites zusammen in das zweite Bild, 0 = es gibt keine Sprites */
+static int draw_sprites(void)
+{
+	struct spr_image im;
+
+	if (!spr_visible(&spr) || !pic.bits || !pic.bits2)
+		return 0;
+	memcpy(pic.bits2, pic.bits, (size_t)pic.w * (size_t)pic.h * 4);
+	im.from = pic.bits;
+	im.to = pic.bits2;
+	im.w = pic.w;
+	im.h = pic.h;
+	im.cw = pic.cw;
+	im.ch = pic.ch;
+	im.oy = view * pic.ch;
+	im.back = rgb(set.color[term.reverse ? C_TEXT : C_BACK]);
+	spr_draw(&spr, &im);
+	return 1;
+}
+
 static void paint(void)
 {
 	PAINTSTRUCT ps;
 	HDC dc;
 	HBRUSH b;
 	RECT r;
-	int y, cur;
+	int y, cur, both = 0;
 
 	EnterCriticalSection(&cs);
 	if (pic.bmp && pic.rows == term.rows && pic.cols == term.cols) {
@@ -538,10 +575,11 @@ static void paint(void)
 				term.dirty[y] = 0;
 			}
 		GdiFlush();
+		both = draw_sprites();
 	}
 	LeaveCriticalSection(&cs);
 	dc = BeginPaint(win, &ps);
-	BitBlt(dc, pic.ox, pic.oy, pic.w, pic.h, pic.dc, 0, 0, SRCCOPY);
+	BitBlt(dc, pic.ox, pic.oy, pic.w, pic.h, both ? pic.dc2 : pic.dc, 0, 0, SRCCOPY);
 	ExcludeClipRect(dc, pic.ox, pic.oy, pic.ox + pic.w, pic.oy + pic.h);
 	GetClientRect(win, &r);
 	b = CreateSolidBrush(set.color[term.reverse ? C_TEXT : C_BACK]);
@@ -567,6 +605,7 @@ static void layout(void)
 {
 	BITMAPINFO bi;
 	HBITMAP bmp;
+	void *bits;
 	RECT r;
 	int w, h, px, cw, ch, cw2, ch2;
 
@@ -608,12 +647,22 @@ static void layout(void)
 	bi.bmiHeader.biHeight = -pic.h;
 	bi.bmiHeader.biPlanes = 1;
 	bi.bmiHeader.biBitCount = 32;
-	bmp = CreateDIBSection(pic.dc, &bi, DIB_RGB_COLORS, NULL, NULL, 0);
+	bmp = CreateDIBSection(pic.dc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
 	if (bmp) {
 		SelectObject(pic.dc, bmp);
 		if (pic.bmp)
 			DeleteObject(pic.bmp);
 		pic.bmp = bmp;
+		pic.bits = bits;
+	}
+	bmp = bmp ? CreateDIBSection(pic.dc2, &bi, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
+	pic.bits2 = NULL;
+	if (bmp) {
+		SelectObject(pic.dc2, bmp);
+		if (pic.bmp2)
+			DeleteObject(pic.bmp2);
+		pic.bmp2 = bmp;
+		pic.bits2 = bits;
 	}
 	term_dirty(&term);
 	LeaveCriticalSection(&cs);
@@ -1321,6 +1370,7 @@ static void command(int id)
 	case IDM_RESET:
 		EnterCriticalSection(&cs);
 		term_reset(&term);
+		spr_reset(&spr);
 		LeaveCriticalSection(&cs);
 		redraw();
 		break;
@@ -1381,6 +1431,7 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 		win = w;
 		dpi = (int)GetDpiForWindow(w);
 		pic.dc = CreateCompatibleDC(dc);
+		pic.dc2 = CreateCompatibleDC(dc);
 		ReleaseDC(w, dc);
 		pic.half = CreatePatternBrush(b);
 		DeleteObject(b);
@@ -1629,6 +1680,7 @@ void con_init(void)
 	term.reply = on_reply;
 	term.bell = on_bell;
 	term.title = on_title;
+	term.apc = on_apc;
 	term.emu = set.emu;
 	term.newline = 1;
 	if (term_init(&term, set.rows, set.cols, set.history) ||
@@ -1658,6 +1710,7 @@ void con_restore(void)
 	EnterCriticalSection(&cs);
 	raw = 0;
 	term.newline = 1;
+	spr_reset(&spr);
 	LeaveCriticalSection(&cs);
 }
 
@@ -1675,6 +1728,11 @@ void con_modes(int modes)
 const char *con_type(void)
 {
 	return term_emu_name(set.emu);
+}
+
+int con_sprites(void)
+{
+	return 1;
 }
 
 void *con_event(void)

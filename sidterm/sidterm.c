@@ -26,7 +26,7 @@
 #include "decnet/cterm.h"
 #include "lat/lat.h"
 
-#define VERSION   "0.17"
+#define VERSION   "0.18"
 #define CFGFILE   "sidterm.cfg"
 #define LOGFILE   "sidterm.log"
 #define MAXHOSTS  32
@@ -748,7 +748,35 @@ static void show(void)
 	}
 }
 
-/* APC-Folgen, ESC _ ... ESC \, sind nie Text. Die mit S sind Toene. */
+/* Was jetzt noch kommt, gehoert zu einer spaeteren Zeit */
+static void mark_due(void)
+{
+	if (hold.nmarks < MARKS && (long)(sound_due() - plat_ms()) > 0) {
+		hold.mark[hold.nmarks].due = sound_due();
+		hold.mark[hold.nmarks++].pos = hold.len;
+	}
+}
+
+/* Sprites zeichnet das Fenster. Es bekommt die Folge zu ihrer Zeit und in der
+   Reihenfolge des Textes. */
+static void sprite_sequence(const char *s, unsigned n)
+{
+	if (n > 1 && s[1] == '@') {
+		sound_time(s + 1, n - 1);
+		mark_due();
+	}
+	if (!con_sprites())
+		return;
+	if (outlen + n + 4 > sizeof out)
+		show();
+	memcpy(out + outlen, "\033_", 2);
+	memcpy(out + outlen + 2, s, n);
+	memcpy(out + outlen + 2 + n, "\033\\", 2);
+	outlen += n + 4;
+}
+
+/* APC-Folgen, ESC _ ... ESC \, sind nie Text. Die mit S sind Toene, die mit V
+   Sprites. */
 static int is_apc(char ch)
 {
 	static char buf[600];
@@ -777,13 +805,14 @@ static int is_apc(char ch)
 	}
 	state = 0;
 	if (ch == '\\') {
-		note("ton: %.*s", (int)n, buf);
+		note("%s: %.*s", n && buf[0] == 'V' ? "sprites" : "ton", (int)n, buf);
 		show();
-		sound_sequence(buf, n);
-		if (n && buf[0] == 'S' && hold.nmarks < MARKS &&
-		    (long)(sound_due() - plat_ms()) > 0) {
-			hold.mark[hold.nmarks].due = sound_due();
-			hold.mark[hold.nmarks++].pos = hold.len;
+		if (n && buf[0] == 'V') {
+			sprite_sequence(buf, n);
+		} else {
+			sound_sequence(buf, n);
+			if (n && buf[0] == 'S')
+				mark_due();
 		}
 	}
 	return 1;

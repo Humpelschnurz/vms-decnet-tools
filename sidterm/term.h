@@ -50,6 +50,7 @@ struct term {
 	void (*reply)(void *ctx, const char *s, int n);         /* an den Rechner */
 	void (*bell)(void *ctx);
 	void (*title)(void *ctx, const char *s);
+	void (*apc)(void *ctx, const char *s, int n);           /* ESC _ ... ESC \ */
 	void *ctx;
 
 	int rows, cols;                 /* was der Rechner gerade sieht */
@@ -77,6 +78,8 @@ struct term {
 	int par[16], npar;
 	char osc[80];
 	int nosc, y52;
+	char apcbuf[600];
+	int napc;                       /* -1 = keine Folge dieser Art */
 };
 
 int  term_init(struct term *t, int rows, int cols, int history);        /* 0 = gut */

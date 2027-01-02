@@ -6,7 +6,7 @@ end node itself; nothing has to be installed on the VMS side.
 - **SIDTERM** logs in to a VAX or Alpha running VMS the way `SET HOST` does
   (CTERM) or by LAT, like a terminal server. VMS programs can play SID 6581 sound through the PC speakers.
   On Windows also in a window of its own (`sidtermw.exe`) with font, colours and
-  VT52/VT100/VT200 emulation.
+  VT52/VT100/VT200 emulation, and VIC-II sprites for VMS programs.
   Manual: [English](sidterm/README.txt), [Deutsch](sidterm/LIESMICH.txt)
 - **DNCOPY** copies files between the PC and VMS in both directions, like
   `COPY` (DAP, talks to FAL).

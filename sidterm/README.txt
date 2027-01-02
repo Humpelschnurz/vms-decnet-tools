@@ -1,4 +1,4 @@
-SIDTERM 0.17 - DECnet and LAT terminal for Windows and Linux
+SIDTERM 0.18 - DECnet and LAT terminal for Windows and Linux
 ============================================================
 
 SIDTERM turns your PC into a DECnet Phase IV end node and logs in to a VAX
@@ -152,6 +152,20 @@ SOUND
   18), WW the value, all hexadecimal. Use one QIO per sequence, with
   IO$_WRITEVBLK|IO$M_NOFORMAT. VMS holds output back until a packet is full.
   An IO$_SENSEMODE|IO$M_TYPEAHDCNT after the sequence sends it at once.
+
+SPRITES (only in the window, sidtermw.exe, 0.18 or later)
+  The window shows eight sprites like those of the VIC-II in the CBM 500 and
+  the C64, over the text or behind it. CBM BASIC for VMS, V1.7 or later, uses
+  them with BANK 15 and POKE, see SPRITES.TXT there. The 320 x 200 dots of
+  the VIC-II cover 80 columns and 25 lines. Your own programs write:
+     ESC _ V @TTTT GROUPS ESC \            (without the blanks)
+     ESC _ V R ESC \                       all sprites off
+  TTTT is the same clock as for sound. Groups, all hexadecimal:
+     RRWW             register RR (00 to 2E) of the VIC-II = WW
+     PnBB             sprite n shows pattern BB
+     MBB + 126 digits pattern BB, 21 lines of 3 bytes
+  At most 590 characters per sequence. The rest is as for sound.
+  If a program leaves sprites behind, Edit, Reset terminal removes them.
 
 SCRIPTS (sidterm -x FILE NAME) run a session without the keyboard:
      zeit 60            wait at most so many seconds (default 30)
